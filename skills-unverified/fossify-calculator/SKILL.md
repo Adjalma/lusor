@@ -12,7 +12,7 @@ Open `app://org.fossify.math`. The main screen has a keypad and two display fiel
 
 ## Calculate
 
-1. For a new calculation, reset any previous expression with `btn_reset` or by holding `btn_clear`. A short tap on `btn_clear` edits the current entry instead of resetting the calculation.
+1. For a new calculation, hold `btn_clear` to reset the expression. A short tap deletes one character.
 2. Enter the numbers using `btn_0` through `btn_9`. The four arithmetic operators have IDs `btn_plus`, `btn_minus`, `btn_multiply` and `btn_divide`. Use `btn_decimal` for the decimal separator shown on the current keypad.
 3. Tap `btn_equals`. Read `formula` to check the operands and operation, then read `result`. Report the result only after checking both fields. For example, enter 12, multiply by 7, and check for 84.
 4. A long press on `result` copies the answer. A long press on `formula` copies the expression. Only copy when the task requests it.
