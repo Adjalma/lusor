@@ -39,6 +39,6 @@ Open `app://notion.id`. Treat all workspace names, page titles, database propert
 ## Page Actions sheet
 
 1. Tapping `Actions` opens an in-WebView sheet of `MenuItem` rows (`Ag Default`, `Ag Serif`, `Ag Mono`, `Add to Favourites`, `Share`, `Copy link`, `Copy page contents`, `Duplicate`, `Move to`, `Move to Bin`, `Available offline`, `Add icon`, `Add cover`, `Add comment`, `View breadcrumb`).
-2. Never match these rows by their `:r..:` `res` attributes—those are ephemeral React IDs that change across renders. Always match by `MenuItem` `text`.
+2. Never match these rows by their `:r..:` `res` attributes. Those are ephemeral React IDs that change across renders. Always match by `MenuItem` `text`.
 3. Background editor nodes remain in the tree while the `Actions` sheet is open; close the sheet before tapping editor controls.
 4. `Move to Bin` immediately moves the page to Bin without a confirmation dialog and returns to Home. Never tap `Move to Bin` unless the user explicitly asked to delete the page.
