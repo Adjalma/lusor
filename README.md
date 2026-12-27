@@ -1,4 +1,8 @@
-[![Lusor demo: turn mobile apps into agent-ready data and act on a real iPhone](.github/assets/lusor-demo.gif)](https://github.com/user-attachments/assets/de5c5705-5ec2-48ab-b1e8-5ccf006c7cf6) <!-- gif-preview -->
+[![Lusor: Bring agents to mobile. Real Cloud iPhones and Androids. Open Source.](.github/assets/lusor-readme-header.png)](https://data.lusor.ai/demos/lusor-snapmotion-1080p60.mp4)
+
+<p align="center">
+  <a href="https://data.lusor.ai/demos/lusor-snapmotion-1080p60.mp4"><strong>Watch demo (51s)</strong></a>
+</p>
 
 <p align="center">
   <a href="https://docs.lusor.ai"><img src="https://img.shields.io/badge/docs-docs.lusor.ai-111111" alt="Docs"></a>
