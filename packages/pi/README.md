@@ -1,8 +1,8 @@
 # @lusor/pi-phone-use
 
-Phone use for [Pi](https://pi.dev). Turn mobile apps into agent-ready data. Scrape, crawl and interact with mobile app data on iOS and Android devices through [Lusor](https://lusor.ai), or on a phone attached to your own computer.
+Phone use for [Pi](https://pi.dev). Bring agents to mobile. Scrape, crawl and interact with mobile app data on iOS and Android devices through [Lusor](https://lusor.ai), or on a phone attached to your own computer.
 
-![Lusor phone use for Pi](https://unpkg.com/@lusor/pi-phone-use@0.5.1/assets/preview.png)
+![Lusor: Bring agents to mobile with Pi](https://unpkg.com/@lusor/pi-phone-use@0.5.2/assets/preview.png)
 
 ## Install
 

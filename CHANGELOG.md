@@ -4,15 +4,27 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.13 (2026-12-28)
+
+### Added
+
+- **Fixed-port Android Chrome CDP forwarding (`packages/cli`, `packages/local`, `README.md`, `docs/`).** Added optional `--port <n>` on `lusor browser` (validated `1` to `65535`, rejected under `--cloud`) using `adb forward --no-rebind` so existing forwards are never overwritten. [#142](https://github.com/lusor-ai/lusor/pull/142) by [@BoutaharYouness](https://github.com/BoutaharYouness).
+- **Community app skill (`skills-unverified/`).** Added Markor for Android ([#167](https://github.com/lusor-ai/lusor/pull/167) by [@fayzkk889](https://github.com/fayzkk889)).
+
+### Fixed
+
+- **ADB server startup diagnostics in `lusor doctor` (`packages/cli`).** Reported the underlying `adb` stderr/stdout reason when `lusor doctor` cannot start or reach the ADB server. [#166](https://github.com/lusor-ai/lusor/pull/166) by [@juanjosezap](https://github.com/juanjosezap).
+
 ## 0.7.12 (2026-12-28)
 
 ### Added
 
 - **Target apps list and App Evaluation guides (`TARGET-APPS.md`, `challenges/`, `skills/`, `skills-unverified/`).** Added `TARGET-APPS.md` with Tier 1 missing apps and Tier 2 stress-evaluation targets, and updated the challenge and skill guides to the three-part App Evaluation, Skill, and Proof bar.
 - **Community health and contributor guides (`CODE_OF_CONDUCT.md`, `CONTRIBUTORS.md`, `AGENTS.md`, `CLAUDE.md`, `.github/pull_request_template.md`, `CONTRIBUTING.md`).** Added the Contributor Covenant Code of Conduct, pull request template, contributor recognition list, agent contributor guides, and updated contributing instructions covering per-contributor `Co-authored-by:` commit credit and AI-assisted pull request disclosure.
-- **Opt-in local latency tracing, persistent Android engine driver, resident daemon, and Android screen-read elision (`packages/local`, `apps/agent-service`, `apps/android-engine`).** Added `--trace <file>` (`LUSOR_BENCH_TRACE`) metadata-only JSONL tracing, opt-in `AndroidEngineDriver` (`LUSOR_ANDROID_ENGINE=1`) over `LocalMain --serve --stdio`, resident local-socket and stdio daemon mode in `apps/android-engine`, and Android JSON screen-read elision. [#155](https://github.com/lusor-ai/lusor/pull/155) by [@leonhelfinger](https://github.com/leonhelfinger).
+- **Resident Android engine daemon (`apps/android-engine`).** Added local-socket and stdio daemon mode (`LocalMain --serve --stdio`) with JVM unit tests.
+- **Opt-in local latency tracing, persistent Android engine driver, and Android screen-read elision (`packages/local`, `apps/agent-service`).** Added `--trace <file>` (`LUSOR_BENCH_TRACE`) metadata-only JSONL tracing, opt-in `AndroidEngineDriver` (`LUSOR_ANDROID_ENGINE=1`) over `LocalMain --serve --stdio`, and Android JSON screen-read elision. [#155](https://github.com/lusor-ai/lusor/pull/155) by [@leonhelfinger](https://github.com/leonhelfinger).
 - **Multi-form-factor and `phone-cli` starter examples (`examples/`).** Added `examples/device-cli-multi-form-factor` and updated `examples/phone-cli-starter`.
-- **Community app skill (`skills-unverified/`).** Added Simple Time Tracker for Android ([#156](https://github.com/lusor-ai/lusor/pull/156) by [@justhamzashahid](https://github.com/justhamzashahid)).
+- **Community app skills (`skills-unverified/`).** Added Simple Time Tracker ([#156](https://github.com/lusor-ai/lusor/pull/156) by [@justhamzashahid](https://github.com/justhamzashahid)) and Catima ([#163](https://github.com/lusor-ai/lusor/pull/163) by [@Sohaibasif8532](https://github.com/Sohaibasif8532)) for Android.
 
 ### Changed
 

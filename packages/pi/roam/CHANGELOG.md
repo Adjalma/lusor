@@ -1,6 +1,16 @@
 # Changelog
 
-## [0.5.1]
+## [0.5.2] (2026-12-28)
+
+### Changed
+
+- Updated `lusor_interact` tool descriptions and workflow guide examples to flat `phone.*` helpers.
+
+### Fixed
+
+- Parsed two-word `adb` `no permissions` device states cleanly in Live View local Android discovery ([#132](https://github.com/lusor-ai/lusor/pull/132) by [@rockaneroll](https://github.com/rockaneroll)).
+
+## [0.5.1] (2026-12-25)
 
 ### Added
 

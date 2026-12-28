@@ -1,12 +1,26 @@
 # Changelog
 
-## [0.5.1]
+## [0.5.2] (2026-12-28)
 
-Upgraded Lusor Cloud Live View in the Pi Roam plugin (`lusor.phone-use`):
+### Changed
 
-- Decodes native Cloud live video frames directly in the Live View side pane, fixing black screens during Cloud phone sessions.
-- Adds idle Cloud watch-only live video streaming with metered Tap, Back, and Home controls directly from the side pane.
-- Protects tap coordinates across screen rotation and session handover so taps always map to the current display geometry.
+- Updated the npm README and `pi.dev` preview banner to the "Bring agents to mobile" card and pinned the `0.5.2` banner URL.
+- Migrated `lusor_interact` code-mode documentation, tool descriptions, and English/Korean skills to flat `phone.*` helpers (`phone.snapshot()`, `phone.tap()`, `phone.scroll(direction)`).
+
+### Fixed
+
+- Parsed two-word `adb` `no permissions` device states cleanly in Pi Roam Live View discovery instead of truncating the state string ([#132](https://github.com/lusor-ai/lusor/pull/132) by [@rockaneroll](https://github.com/rockaneroll)).
+
+## [0.5.1] (2026-12-25)
+
+### Added
+
+- Idle Lusor Cloud watch-only live video streaming with metered Tap, Back, and Home controls directly from the Pi Roam Live View side pane.
+
+### Fixed
+
+- Decoded native Cloud live video frames directly in the Live View side pane, fixing black screens during Cloud phone sessions.
+- Protected tap coordinates across screen rotation and session handover so taps always map to the current display geometry.
 
 ## [0.5.0]
 
