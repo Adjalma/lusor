@@ -13,7 +13,7 @@ export function registerLifecycle(mobile: MobileSession) {
   const {
     sessionStartedAt, config, requestAudit, pi, modelSpec, recordUsage, console, writeEvent,
     filterCompletion, markSpendCapStopped, stopForSpendCap, balanceCapReached, beginMidCompaction,
-    finishMidCompaction, resolveAwakeable, extractSession, provenance, parkState,
+    finishMidCompaction, resolveAwakeable, provenance, parkState,
     stopVideoRecording, stopVideoRecordingAtTerminal, doneState, rejectAwakeable,
     buildProgressInjection, ledgerState, stopSignal,
   } = mobile;
@@ -118,10 +118,9 @@ export function registerLifecycle(mobile: MobileSession) {
   });
 
   pi.on("session_shutdown", async (_event, _ctx) => {
-    mobile.judgeSessionClosed = true;
+    mobile.closeJudgeSession();
     mobile.pictureReader?.cancel();
     void flushAppMap(config.session_id).catch((e) => console.warn("[mobile-use] app-map send failed:", e));
-    extractSession.abort();
     provenance.clear();
     if (parkState.parked) {
       try {

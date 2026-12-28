@@ -11,8 +11,10 @@ import type {
   InteractDispatchOutcome, InteractDispatchRequest, InteractScreenInput,
   InteractTransport,
 } from "@lusor/local/interact-engine";
+import type { DeviceDetails } from "@lusor/local/device-driver";
 import { hasValidFrame, shownOn, type DeviceElement } from "../device-tools.js";
 import type { Captured, ScreenReader, ScreenView } from "../../screen-reader.js";
+import { deviceLockStateFromDetails } from "../../screen-guard.js";
 import { mapShotImage } from "../../map-shot.js";
 import { BYOK_SCREEN_UNREAD, BYOK_SNAPSHOT_SCREEN_DESCRIPTION, BYOK_SNAPSHOT_SCREEN_SNIPPET } from "../../byok-vision.js";
 import { iosScreenApp } from "@lusor/local/app-map";
@@ -37,6 +39,38 @@ export { iosShowsTyped };
 export const IOS_AT_READ_MS = 500;
 const IOS_HOME_BUTTON_BAR_PT = 20;
 const IOS_HID_UNMAPPED_ERROR = /no HID key mapping/i;
+const IOS_AX_TIMEOUT_FALLBACK_RE = /no complete AX round|ax live connection dead|device_timeout|\bhttp 504\b/i;
+const IOS_AX_TIMEOUT_REFUSE_RE =
+  /phone_offline|\boffline\b|\bhttp 404\b|passcode|unlock|locked|untrusted|driver_attention|device_not_found|device not found|scrub|secret|\babort(?:ed|error)?\b/i;
+
+export function isIosAxTimeoutFallbackError(error: string, status?: number, code?: string): boolean {
+  if (status === 404) return false;
+  const combined = code ? `${code} ${error}` : error;
+  if (IOS_AX_TIMEOUT_REFUSE_RE.test(combined)) return false;
+  return status === 504 || IOS_AX_TIMEOUT_FALLBACK_RE.test(combined);
+}
+
+function hasDriverAttention(value: unknown): boolean {
+  return value !== null && value !== undefined && value !== false && value !== "";
+}
+
+function isIosVisualFallbackBlockedByDetails(details: DeviceDetails | null): boolean {
+  if (!details) return false;
+  if (
+    deviceLockStateFromDetails(details) === "locked"
+    || details.locked === true
+    || details.screen_lock_state === "locked"
+  ) {
+    return true;
+  }
+  if (typeof details.status === "string" && details.status.length > 0 && details.status !== "connected") {
+    return true;
+  }
+  return (
+    hasDriverAttention(details.device_info?.driver_attention)
+    || hasDriverAttention(Reflect.get(details, "driver_attention"))
+  );
+}
 
 export interface IosCapturedFrame {
   frame: Captured;
@@ -328,7 +362,7 @@ export function createIosReadHold(deps: {
 
 export function registerIos(mobile: MobileSession): void {
   const {
-    config, typedSecretValues, redactSecretsFromString, deviceClock, ensureScrubRegistryComplete,
+    config, driver, typedSecretValues, redactSecretsFromString, deviceClock, ensureScrubRegistryComplete,
     takeEarlyScreenIo, dispatchTypedVerb, console, noteCaptureForSaveHold,
     elementsShowRegisteredValue, noteScreen, noteScreenRead, readElementIds, keepStreamShot,
     screenReaderFor, readScreenWithApp, commitScreenRead, SCREEN_READ_FAILED_TEXT, registerToolMU, byokScreen,
@@ -605,6 +639,73 @@ export function registerIos(mobile: MobileSession): void {
       };
     }
 
+    async function iosAxTimeoutScreenFallback(
+      state: Extract<IosStateResult, { ok: false }>,
+      signal?: AbortSignal,
+      opts?: { fresh?: Parameters<ScreenReader["read"]>[1]; observational?: boolean },
+    ): Promise<ScreenView | null> {
+      const error = typeof state.details.error_message === "string" ? state.details.error_message : state.text;
+      const status = typeof state.details.status === "number" ? state.details.status : undefined;
+      const code = typeof state.details.code === "string" ? state.details.code : undefined;
+      if (
+        readPolicy.base === "tree"
+        || screenshotsBlocked()
+        || !pictureReader
+        || signal?.aborted
+        || mobile.phoneOffline
+        || mobile.streamStop
+        || mobile.picturesGone
+        || !isIosAxTimeoutFallbackError(error, status, code)
+      ) {
+        return null;
+      }
+      const budget = AbortSignal.timeout(2_000);
+      const details = await driver
+        .deviceDetails(signal ? AbortSignal.any([signal, budget]) : budget)
+        .catch((err: unknown) => {
+          if (signal?.aborted) throw err;
+          return null;
+        });
+      if (
+        signal?.aborted
+        || screenshotsBlocked()
+        || mobile.phoneOffline
+        || mobile.streamStop
+        || mobile.picturesGone
+        || isIosVisualFallbackBlockedByDetails(details)
+      ) {
+        return null;
+      }
+      try {
+        const view = await readScreenWithApp(
+          pictureReader,
+          signal,
+          opts?.fresh ?? false,
+          ...(opts?.observational ? [{ noBanner: true as const }] : []),
+        );
+        if (screenshotsBlocked() || signal?.aborted || mobile.phoneOffline || mobile.streamStop || mobile.picturesGone) {
+          return null;
+        }
+        await commitScreenRead(view);
+        iosIndexedTargets = new Map();
+        iosOcrFallbackEls = [];
+        iosLastTree = view.text;
+        iosLastAreas = undefined;
+        console.info(`[screen] ${JSON.stringify({ session_id: config.session_id, read: "ios_ax_timeout_fallback", elements: view.els.length })}`);
+        return view;
+      } catch (fallbackError) {
+        if (signal?.aborted) throw fallbackError;
+        console.info(
+          `[screen] ${JSON.stringify({
+            session_id: config.session_id,
+            read: "ios_ax_timeout_fallback_failed",
+            error: fallbackError instanceof Error ? fallbackError.message.slice(0, 120) : "error",
+          })}`,
+        );
+        return null;
+      }
+    }
+
     mobile.iosSaveRead = async (index, signal) => {
       const line = iosIndexedLine(iosLastTree, index);
       if (!line) {
@@ -729,10 +830,36 @@ export function registerIos(mobile: MobileSession): void {
           options?: CaptureOptions; full?: boolean; progress?: ProgressFieldInput;
         };
         await processProgressField(progress as ProgressFieldInput);
+        const internalTreeRead = (params as { internalTreeRead?: boolean }).internalTreeRead === true;
         const treeRead = async () => {
           const isFull = full === true;
           const state = await captureIosUiState(signal, isFull);
           if (!state.ok) {
+            if (!internalTreeRead) {
+              const visual = await iosAxTimeoutScreenFallback(state, signal);
+              if (visual) {
+                const adopted = interactEngine?.adoptRead({
+                  text: visual.text,
+                  tree: visual.text,
+                  els: visual.els as DeviceElement[],
+                  size: visual.size,
+                  source: "screen",
+                  ...(visual.app ? { app: visual.app } : {}),
+                  settled: false,
+                }, { settled: false });
+                const text = adopted?.text ?? visual.text;
+                return {
+                  content: [{ type: "text" as const, text }],
+                  details: {
+                    source: "screenshot",
+                    element_count: visual.els.length,
+                    ...(adopted ? { seq: adopted.seq } : {}),
+                    ...(visual.app ? { app: visual.app } : {}),
+                    ms: visual.ms,
+                  } as Record<string, unknown>,
+                };
+              }
+            }
             return { content: [{ type: "text" as const, text: state.text }], details: state.details as Record<string, unknown> };
           }
           const app = iosScreenApp(state.phoneState) || undefined;
@@ -755,7 +882,6 @@ export function registerIos(mobile: MobileSession): void {
             } as Record<string, unknown>,
           };
         };
-        const internalTreeRead = (params as { internalTreeRead?: boolean }).internalTreeRead === true;
         const result = (await screenReaderFor(signal)) && !internalTreeRead
           ? await screenSnapshotResult(signal)
           : byokScreen && !internalTreeRead ? await byokScreenSnapshot(signal, ctx)
@@ -766,7 +892,22 @@ export function registerIos(mobile: MobileSession): void {
     mobile.startScreenIo = (signal) => dispatchTypedVerb("get_ui_state", {}, signal, { skipPostDelay: true, timeoutMs: 21_000 });
     mobile.readScreenForModel = async (signal) => {
       const state = await captureIosUiState(signal, false);
-      if (!state.ok) return { ok: false, content: [{ type: "text" as const, text: state.text }] };
+      if (!state.ok) {
+        const visual = await iosAxTimeoutScreenFallback(state, signal);
+        if (visual) {
+          const adopted = interactEngine?.adoptRead({
+            text: visual.text,
+            tree: visual.text,
+            els: visual.els as DeviceElement[],
+            size: visual.size,
+            source: "screen",
+            ...(visual.app ? { app: visual.app } : {}),
+            settled: false,
+          }, { settled: false });
+          return { ok: true, content: [{ type: "text" as const, text: adopted?.text ?? visual.text }] };
+        }
+        return { ok: false, content: [{ type: "text" as const, text: state.text }] };
+      }
       const adopted = interactEngine?.adoptRead({
         text: state.text,
         tree: state.tree,
@@ -810,11 +951,12 @@ export function registerIos(mobile: MobileSession): void {
         },
       },
       size: () => {
-        const s = screenReaderNow()?.size() ?? iosKnownBounds();
+        const s = screenReaderNow()?.size()
+          ?? (mobile.latestReadIsTree ? iosKnownBounds() : pictureReader?.size() ?? iosKnownBounds());
         return s.width > 0 && s.height > 0 ? s : null;
       },
       backButton: () => {
-        if (!readIsCurrent() || !iosLastTree) return null;
+        if (!mobile.latestReadIsTree || !readIsCurrent() || !iosLastTree) return null;
         const b = iosBackButton(iosLastTree);
         return b ? { x: b.x, y: b.y } : null;
       },
@@ -886,7 +1028,24 @@ export function registerIos(mobile: MobileSession): void {
         }
         const isFull = projection?.full === true;
         const st = await captureIosUiState(signal, isFull, false, false, !raw || afterAction === true);
-        if (!st.ok) throw new Error(st.text);
+        if (!st.ok) {
+          const visual = await iosAxTimeoutScreenFallback(st, signal, {
+            fresh: fresh ?? false,
+            observational,
+          });
+          if (visual) {
+            return {
+              text: visual.text,
+              tree: visual.text,
+              els: visual.els as DeviceElement[],
+              size: visual.size,
+              source: "screen",
+              ...(visual.app ? { app: visual.app } : {}),
+              settled: true,
+            };
+          }
+          throw new Error(st.text);
+        }
         const app = iosScreenApp(st.phoneState) || undefined;
         return {
           text: st.text,
@@ -962,7 +1121,9 @@ export function registerIos(mobile: MobileSession): void {
           };
           const fillEl = req.element ?? dctx?.fillElement;
           const fillSize = screenReaderNow()?.size()
-            ?? (iosBoundsRead ? iosScreenBounds : mobile.interactEngine?.currentRead?.size ?? iosKnownBounds());
+            ?? (mobile.latestReadIsTree
+              ? (iosBoundsRead ? iosScreenBounds : mobile.interactEngine?.currentRead?.size ?? iosKnownBounds())
+              : pictureReader?.size() ?? mobile.interactEngine?.currentRead?.size ?? iosKnownBounds());
           const fillPlaceable = !!fillEl
             && req.located?.by !== "checker"
             && hasValidFrame(fillEl.frame)

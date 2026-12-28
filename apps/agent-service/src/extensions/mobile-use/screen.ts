@@ -24,9 +24,10 @@ import { androidDeviceScreen, androidDeviceScreenNodes, type DeviceScreen } from
 import { androidTitleOf } from "@lusor/local/element-ids";
 import { iosScreenApp } from "@lusor/local/app-map";
 import { normalizeReadProjection, parseReadProjection } from "@lusor/local/interact-engine";
-import type { DeviceDetails } from "@lusor/local/device-driver";
+import type { DeviceDetails, ScreenshotReply } from "@lusor/local/device-driver";
 import {
-  deviceLockStateFromDetails, nodesHaveSystemUi, type AndroidLockJudgment,
+  deviceLockStateFromDetails, inlineScreenshotImage, nodesHaveSystemUi,
+  type AndroidLockJudgment, type GuardedPhoneDriver,
 } from "../../screen-guard.js";
 import {
   enrichTreeWithOcr, isChromeOnlyOrEmptyScreen, repeatScreenWithOcr, type TreeOcrFallbackResult,
@@ -42,6 +43,143 @@ import type { MobileSession } from "./session.js";
 import { rawScreenViewOf } from "./typing.js";
 
 interface Size { width: number; height: number }
+
+export interface NativeScreenshotFallbackDeps {
+  driver: Pick<GuardedPhoneDriver, "guardedScreenRead">;
+  platform: "android" | "ios";
+  sessionId: string;
+  timeoutMs: number;
+  screenshotsBlocked: () => boolean;
+  getMutationSeq: () => number;
+}
+
+export interface NativeScreenshotFallbackResult {
+  captured: Captured;
+  source: "inline" | "latest_screenshot";
+  wallMs: number;
+}
+
+const captureForScreenWithFallback = new WeakSet<object>();
+
+export function hasNativeScreenshotFallback(capture: object): boolean {
+  return captureForScreenWithFallback.has(capture);
+}
+
+function isReadRefusedError(error: unknown): boolean {
+  return error instanceof Error && error.name === "ReadRefused";
+}
+
+function positiveSize(width: unknown, height: unknown): Size | null {
+  return typeof width === "number" && Number.isFinite(width) && width > 0
+    && typeof height === "number" && Number.isFinite(height) && height > 0
+    ? { width, height }
+    : null;
+}
+
+function screenshotReplySize(reply: ScreenshotReply): Size | null {
+  if ("width" in reply && "height" in reply) {
+    const direct = positiveSize(reply.width, reply.height);
+    if (direct) return direct;
+  }
+  if (
+    reply.capture !== null
+    && typeof reply.capture === "object"
+    && !Array.isArray(reply.capture)
+    && "width" in reply.capture
+    && "height" in reply.capture
+  ) {
+    return positiveSize(reply.capture.width, reply.capture.height);
+  }
+  return null;
+}
+
+export async function captureNativeScreenshotFallback(
+  deps: NativeScreenshotFallbackDeps,
+  opts: { signal?: AbortSignal; seq: number },
+): Promise<NativeScreenshotFallbackResult | null> {
+  if (opts.signal?.aborted || deps.screenshotsBlocked() || deps.getMutationSeq() !== opts.seq) {
+    return null;
+  }
+  const startedAt = Date.now();
+  const fallbackBudget = AbortSignal.timeout(deps.timeoutMs);
+  const fallbackSignal = opts.signal ? AbortSignal.any([opts.signal, fallbackBudget]) : fallbackBudget;
+
+  const shot = await deps.driver.guardedScreenRead({
+    kind: "take_screenshot",
+    request: {
+      sessionId: deps.sessionId,
+      ...(deps.platform === "ios" ? { native: true as const } : {}),
+    },
+    signal: fallbackSignal,
+  }).catch((error: unknown) => {
+    if (isReadRefusedError(error)) throw error;
+    return null;
+  });
+
+  if (opts.signal?.aborted || deps.screenshotsBlocked() || deps.getMutationSeq() !== opts.seq) {
+    return null;
+  }
+  if (!shot?.answered || !shot.reply || shot.reply.ok === false) return null;
+
+  const inline = inlineScreenshotImage(shot.reply);
+  if (inline) {
+    const now = Date.now();
+    const takenAtMs = Math.max(startedAt, now);
+    const px = pngSize(Buffer.from(inline.data.slice(0, 32), "base64"));
+    const displaySize = px ? undefined : (screenshotReplySize(shot.reply) ?? undefined);
+    return {
+      captured: {
+        data: inline.data,
+        mimeType: inline.mimeType,
+        takenAtMs,
+        at: performance.now(),
+        frameAgeMs: 0,
+        ...(displaySize ? { displaySize } : {}),
+      },
+      source: "inline",
+      wallMs: Math.max(0, now - startedAt),
+    };
+  }
+
+  if (fallbackSignal.aborted || deps.screenshotsBlocked() || deps.getMutationSeq() !== opts.seq) {
+    return null;
+  }
+
+  const latest = await deps.driver.guardedScreenRead({
+    kind: "latest_screenshot",
+    signal: fallbackSignal,
+  }).catch((error: unknown) => {
+    if (isReadRefusedError(error)) throw error;
+    return null;
+  });
+
+  if (opts.signal?.aborted || deps.screenshotsBlocked() || deps.getMutationSeq() !== opts.seq) {
+    return null;
+  }
+  if (
+    !latest?.answered
+    || latest.reply.data.length === 0
+    || latest.reply.takenAtMs === undefined
+    || latest.reply.takenAtMs < startedAt
+  ) {
+    return null;
+  }
+
+  const now = Date.now();
+  const age = Math.max(0, now - latest.reply.takenAtMs);
+  return {
+    captured: {
+      data: Buffer.from(latest.reply.data).toString("base64"),
+      mimeType: latest.reply.mimeType || "image/png",
+      takenAtMs: latest.reply.takenAtMs,
+      at: performance.now() - age,
+      frameAgeMs: age,
+      ...(latest.reply.displaySize ? { displaySize: latest.reply.displaySize } : {}),
+    },
+    source: "latest_screenshot",
+    wallMs: Math.max(0, now - startedAt),
+  };
+}
 type StatefulDeviceElement = DeviceElement & {
   checked?: boolean;
   selected?: boolean;
@@ -107,8 +245,15 @@ interface ScreenReads {
     signal?: AbortSignal;
   }): Promise<TreeOcrFallbackResult | null>;
   androidScreenWithOcr(bundle: CaptureBundle, opts: CaptureOptions, signal?: AbortSignal): Promise<{ text: string; ocrFallbackCount: number }>;
-  uiStateResult(opts: CaptureOptions, signal?: AbortSignal): Promise<ScreenResult>;
+  androidNullRootScreenFallback(
+    error: string,
+    signal?: AbortSignal,
+    opts?: { fresh?: Parameters<ScreenReader["read"]>[1]; observational?: boolean },
+  ): Promise<ScreenView | null>;
+  uiStateResult(opts: CaptureOptions, signal?: AbortSignal, fallbackOpts?: { allowVisualFallback?: boolean }): Promise<ScreenResult>;
 }
+
+const ANDROID_NULL_ROOT_RE = /null root/i;
 
 export async function isAndroidOcrScreenBlocked(opts: {
   ownAndroid: boolean;
@@ -211,7 +356,7 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
       if (readMode === "tree") return treeOnly;
       if (screenshotsBlocked()) return screenshotExposureResult();
       try {
-        const image = await captureForScreen(signal ?? AbortSignal.timeout(4_000), { settle: true });
+        const image = await captureForScreen(signal ?? AbortSignal.timeout(STREAM_CAPTURE_TIMEOUT_MS), { settle: true });
         if (screenshotsBlocked()) return screenshotExposureResult();
         if (!image && readPolicy.base === "tree") return treeOnly;
         if (!image) {
@@ -264,12 +409,23 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
   let iosPointSize: (() => { width: number; height: number }) | null = null;
   let iosReadPoints: (() => { width: number; height: number } | null) | null = null;
   const treeReads = (): boolean => readPolicy.base === "tree";
+  const nativeFallbackDeps: NativeScreenshotFallbackDeps = {
+    driver,
+    platform: config.platform,
+    sessionId: config.session_id,
+    timeoutMs: STREAM_CAPTURE_TIMEOUT_MS,
+    screenshotsBlocked,
+    getMutationSeq: () => mobile.deviceMutationSeq,
+  };
   type CaptureFrameMiss = FrameMiss & { probeAborted?: true };
   async function captureForScreen(signal: AbortSignal, opts: { settle: boolean | "required" | "transition"; sinceMs?: number; newerThanMs?: number; probe?: true; nonTerminal?: true }): Promise<Captured | null> {
     for (;;) {
       if (config.deviceless || screenshotsBlocked() || mobile.streamStop || mobile.picturesGone || treeReads()) return null;
       const seq = mobile.deviceMutationSeq;
-      const shot = await captureFrame(signal, opts).catch((): CaptureFrameMiss => ({ miss: "error" }));
+      const shot = await captureFrame(signal, opts).catch((error: unknown): CaptureFrameMiss => {
+        if (isReadRefusedError(error)) throw error;
+        return { miss: "error" };
+      });
       if (!("miss" in shot)) {
         noteStreamFrame();
         mobile.pictureMissed = false;
@@ -287,6 +443,7 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
       if (backoffMs === undefined || await mobile.sleepWithAbort(backoffMs, signal)) return null;
     }
   }
+  captureForScreenWithFallback.add(captureForScreen);
   async function captureFrame(signal: AbortSignal, opts: { settle: boolean | "required" | "transition"; sinceMs?: number; newerThanMs?: number; nonTerminal?: true }): Promise<Captured | CaptureFrameMiss> {
     const started = Date.now(), seq = mobile.deviceMutationSeq;
     const sinceMs = Math.max(opts.sinceMs ?? 0, mobile.deviceMutationAtMs, mobile.lastInputAckAtMs);
@@ -299,16 +456,70 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
       },
       signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
     });
-    let r = await ask(opts.settle === "required" ? true : opts.settle, STREAM_CAPTURE_TIMEOUT_MS);
+    const tryNativeFallback = async (streamMiss: string): Promise<Captured | null> => {
+      if (
+        signal.aborted
+        || screenshotsBlocked()
+        || seq !== mobile.deviceMutationSeq
+        || config.deviceless
+        || treeReads()
+        || mobile.streamStop
+        || mobile.picturesGone
+      ) {
+        return null;
+      }
+      const fallback = await captureNativeScreenshotFallback(nativeFallbackDeps, { signal, seq });
+      if (!fallback) return null;
+      if (
+        opts.newerThanMs !== undefined
+        && (fallback.captured.takenAtMs === undefined || fallback.captured.takenAtMs <= opts.newerThanMs)
+      ) {
+        return null;
+      }
+      console.info(`[stream-frame] ${JSON.stringify({
+        session_id: config.session_id,
+        source: "native_screenshot",
+        fallback_source: fallback.source,
+        stream_miss: streamMiss,
+        frame_age_ms: fallback.captured.frameAgeMs ?? 0,
+        wall_ms: Date.now() - started,
+      })}`);
+      return fallback.captured;
+    };
+    const askSafe = async (mode: boolean | "transition", timeoutMs: number): Promise<Awaited<ReturnType<typeof ask>>> => {
+      try {
+        return await ask(mode, timeoutMs);
+      } catch (error) {
+        if (isReadRefusedError(error) || signal.aborted) throw error;
+        const body = error instanceof Error ? error.message : String(error);
+        return { answered: false, status: 0, body, reason: "unavailable", miss: "error" };
+      }
+    };
+    let r = await askSafe(opts.settle === "required" ? true : opts.settle, STREAM_CAPTURE_TIMEOUT_MS);
     const askAgain = !signal.aborted && seq === mobile.deviceMutationSeq && !screenshotsBlocked();
     const unsettled = opts.settle === true && !r.answered && r.reason === "unsettled" && askAgain;
-    if (unsettled) r = await ask(false, 2_000);
+    if (unsettled) r = await askSafe(false, 2_000);
     let reprobed = false;
     if (!r.answered) {
       console.warn(`[stream-frame] ${JSON.stringify({ session_id: config.session_id, status: r.status, reason: egress.scrub(r.body).slice(0, 120) })}`);
       let { reason } = r;
       let miss = r.miss ?? `http_${r.status}`;
       if (signal.aborted) return { miss, reason };
+      const isUnsettledOnly = reason === "unsettled" && miss !== "decoding" && !/\bdecoding\b/.test(r.body);
+      if (!isUnsettledOnly) {
+        const nativeShot = await tryNativeFallback(miss);
+        if (nativeShot) return nativeShot;
+        if (
+          signal.aborted
+          || seq !== mobile.deviceMutationSeq
+          || screenshotsBlocked()
+          || mobile.streamStop
+          || mobile.picturesGone
+          || treeReads()
+        ) {
+          return { miss, reason };
+        }
+      }
       if (!opts.nonTerminal) {
         if (reason === "expired" || (reason === "dropped" && config.own_android)) streamPicturesGone(miss);
         else if (reason === "never_started" && (config.own_android || config.platform === "ios")) {
@@ -320,7 +531,8 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
             let recheck: Awaited<ReturnType<typeof ask>>;
             try {
               recheck = await ask(opts.settle === "required", STREAM_CAPTURE_TIMEOUT_MS);
-            } catch {
+            } catch (error) {
+              if (isReadRefusedError(error)) throw error;
               if (signal.aborted) return { miss, reason, probeAborted: true };
               return { miss: "error", reason: "unavailable" };
             }
@@ -348,8 +560,15 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
       if (!r.answered) return { miss, reason };
     }
     const { data, mimeType, takenAtMs, originMs, displaySize } = r.reply;
-    if (!data.length || takenAtMs === undefined || (originMs ?? takenAtMs) <= sinceMs || takenAtMs <= (opts.newerThanMs ?? 0)
-      || seq !== mobile.deviceMutationSeq || screenshotsBlocked()) return { miss: "unusable" };
+    if (seq !== mobile.deviceMutationSeq || screenshotsBlocked()) return { miss: "unusable" };
+    const staleOrEmpty = !data.length || takenAtMs === undefined || (originMs ?? takenAtMs) <= sinceMs || takenAtMs <= (opts.newerThanMs ?? 0);
+    if (staleOrEmpty) {
+      if (!reprobed && opts.settle !== "transition") {
+        const nativeShot = await tryNativeFallback("stale_frame");
+        if (nativeShot) return nativeShot;
+      }
+      return { miss: "unusable" };
+    }
     const age = Math.max(0, Date.now() - takenAtMs);
     const repeat = originMs !== undefined && originMs < takenAtMs;
     console.info(`[stream-frame] ${JSON.stringify({ session_id: config.session_id, source: "stream", frame_age_ms: age, ...(repeat ? { repeat_of_ms: takenAtMs - originMs } : {}),
@@ -635,8 +854,8 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
       };
       await processProgressField(progress as ProgressFieldInput);
 
-      const treeRead = () => uiStateResult({ ui: true, ...(options ?? {}) }, signal);
       const internalTreeRead = (params as { internalTreeRead?: boolean }).internalTreeRead === true;
+      const treeRead = () => uiStateResult({ ui: true, ...(options ?? {}) }, signal, { allowVisualFallback: !internalTreeRead });
       const result = (await screenReaderFor(signal)) && !internalTreeRead
         ? await screenSnapshotResult(signal)
         : byokScreen && !internalTreeRead ? await byokScreenSnapshot(signal, ctx)
@@ -777,8 +996,58 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
     mobile.lastAndroidScreenEls = baseEls;
     return { text: JSON.stringify(screen), ocrFallbackCount: 0 };
   }
+  async function androidNullRootScreenFallback(
+    error: string,
+    signal?: AbortSignal,
+    opts?: { fresh?: Parameters<ScreenReader["read"]>[1]; observational?: boolean },
+  ): Promise<ScreenView | null> {
+    if (
+      config.platform !== "android" ||
+      !ANDROID_NULL_ROOT_RE.test(error) ||
+      readPolicy.base === "tree" ||
+      screenshotsBlocked() ||
+      !pictureReader ||
+      signal?.aborted
+    ) {
+      return null;
+    }
+    const blocked = await isAndroidOcrScreenBlocked({
+      ownAndroid: Boolean(config.own_android),
+      nodes: [],
+      deviceDetails: (sig) => driver.deviceDetails(sig),
+      checkAndroidLockScreen: (sig) => driver.checkAndroidLockScreen(sig),
+      signal,
+    });
+    if (blocked || screenshotsBlocked() || signal?.aborted) return null;
+    try {
+      const view = await readScreenWithApp(
+        pictureReader,
+        signal,
+        opts?.fresh ?? false,
+        ...(opts?.observational ? [{ noBanner: true as const }] : []),
+      );
+      if (screenshotsBlocked() || signal?.aborted) return null;
+      await commitScreenRead(view);
+      console.info(`[screen] ${JSON.stringify({ session_id: config.session_id, read: "null_root_fallback", elements: view.els.length })}`);
+      return view;
+    } catch (fallbackError) {
+      if (signal?.aborted) throw fallbackError;
+      console.info(
+        `[screen] ${JSON.stringify({
+          session_id: config.session_id,
+          read: "null_root_fallback_failed",
+          error: fallbackError instanceof Error ? fallbackError.message.slice(0, 120) : "error",
+        })}`,
+      );
+      return null;
+    }
+  }
   let consecutiveUiUnavailable = 0;
-  async function uiStateResult(opts: CaptureOptions, signal?: AbortSignal) {
+  async function uiStateResult(
+    opts: CaptureOptions,
+    signal?: AbortSignal,
+    fallbackOpts?: { allowVisualFallback?: boolean },
+  ) {
     const projection = normalizeReadProjection({ only: opts.only, verbosity: opts.verbosity });
     const readOpts: CaptureOptions = {
       ...opts,
@@ -787,6 +1056,32 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
     };
     const read = await captureUiViaSidecar(readOpts, signal);
     if (!read.ok) {
+      if (fallbackOpts?.allowVisualFallback !== false) {
+        const visual = await androidNullRootScreenFallback(read.error, signal);
+        if (visual) {
+          consecutiveUiUnavailable = 0;
+          const adopted = mobile.interactEngine?.adoptRead({
+            text: visual.text,
+            tree: visual.text,
+            els: visual.els as DeviceElement[],
+            size: visual.size,
+            source: "screen",
+            ...(visual.app ? { app: visual.app } : {}),
+            settled: false,
+          }, { settled: false });
+          const text = adopted?.text ?? visual.text;
+          return {
+            content: [{ type: "text" as const, text }],
+            details: {
+              source: "screenshot",
+              element_count: visual.els.length,
+              ...(adopted ? { seq: adopted.seq } : {}),
+              ...(visual.app ? { app: visual.app } : {}),
+              ms: visual.ms,
+            },
+          };
+        }
+      }
       consecutiveUiUnavailable = read.error.includes("capture_unavailable") ? consecutiveUiUnavailable + 1 : 0;
       const steer = consecutiveUiUnavailable >= 2 && readPolicy.base !== "tree" && !screenshotsBlocked() ? TREE_UNAVAILABLE_STEER : "";
       return {
@@ -883,6 +1178,7 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
     opensOnTree, readScreenWithApp, commitScreenRead, chromeChecked, tapSpace, screenSession, iosMeasuredPoints,
     firstScreenAsTheAppReads, deviceReadFields, deviceProgressField, screenSnapshotResult,
     byokScreenSnapshot, noteDeviceRead, imageCheckCrops, enrichChromeOnlyTree, androidScreenWithOcr,
+    androidNullRootScreenFallback,
     get iosPointSize() { return iosPointSize; },
     set iosPointSize(value: typeof iosPointSize) { iosPointSize = value; },
     get iosReadPoints() { return iosReadPoints; },

@@ -4,6 +4,30 @@ description: "Lusor 앱, API, Lusor Phone, Lusor Mac 앱의 새로운 기능과 
 rss: true
 ---
 
+<Update label="2026년 12월 28일" description="12월 28일" tags={["Cloud Phones", "Agents", "MCP", "Billing", "Android", "iOS"]} rss={{ title: "2026년 12월 28일", description: "Lusor Cloud가 iOS 및 Android 실행에 자동 네이티브 스크린샷 및 시각 화면 폴백을 추가하고, 페어링된 iPhone 안정성과 웹 대시보드 설정 안내를 개선했으며, 신규 Cloud iPhone 요금을 월간 결제 시 월 $80 또는 연간 결제 시 월 $65(연 $780)로 업데이트하고, 결제 요약 및 MCP 크레딧 안내를 명확히 했습니다.", date: "2026-12-28" }}>
+## 실행 안정성 및 자동 폴백 복구
+
+**iOS 및 Android 실행이 비디오 스트림 끊김과 접근성 읽기 실패에서 자동으로 복구됩니다.**
+
+- iPhone 또는 Android에서 실시간 비디오 스트림이 끊기거나 프레임이 거부되면 자동으로 네이티브 스크린샷으로 전환해 작업이 중간에 실패하지 않고 계속 진행됩니다.
+- Android 앱이 빈 접근성 창을 반환하거나 iPhone 접근성 읽기가 시간 초과되면 시각 화면 읽기로 폴백하며, 세션 종료 시 정리도 더 안정적으로 이루어집니다.
+- 불안정한 연결 상태에서도 Android 비디오 스트림의 프레임 디코딩이 더 매끄럽게 복구됩니다.
+
+## 페어링된 iPhone 안정성 및 웹 설정 안내
+
+**접근성 지연 중에도 페어링된 iPhone이 현재 앱 화면을 유지하며, 웹 대시보드에서 더 명확한 설정 안내를 제공합니다.**
+
+- 페어링된 iPhone은 접근성 지연 중 화면이 이미 활성화된 상태일 때 의도치 않은 홈 버튼 입력을 건너뛰며, 연결이 끊긴 뒤에도 더 안정적으로 재연결됩니다.
+- 페어링된 Mac 또는 휴대폰에 조치가 필요할 때 Lusor 웹 대시보드에 더 명확한 설정 및 주의 메시지가 표시됩니다.
+
+## Cloud iPhone 요금 및 결제 안내
+
+**신규 Cloud iPhone 구매 요금은 이제 월간 결제 시 월 $80, 연간 결제 시 월 $65(연 $780, 18.75% 할인)입니다.** [Personal vs Cloud](/ko/phones/personal-vs-cloud)를 참고하세요.
+
+- 이전에 구매한 Cloud iPhone은 갱신 시 기존 요금이 유지되며, 구매 시 제공되는 만료 없는 10,000 크레딧 보너스도 변동 없습니다.
+- 결제 요약에서 $5 크레딧 팩과 Hobby 플랜 제공량을 더 명확하게 설명하며, MCP 호출 중 크레딧이 부족할 때 $5 충전 및 Hobby 플랜 업그레이드 링크를 바로 제공합니다.
+</Update>
+
 <Update label="2026년 12월 26일" description="12월 26일" tags={["Integrations", "CLI", "MCP", "API", "Cloud Phones"]} rss={{ title: "2026년 12월 26일", description: "phone-cli v0.4.0이 19개 플랫 CLI 명령, tools/list 15개 MCP 도구(phone_cdp 별칭 포함 16개 허용 이름), 4개 내장 스킬 파일, phone read, phone browser, phone map, phone walk, phone live, phone record, phone watch와 함께 출시되었으며, Callstack agent-device용 @lusor/agent-device 0.1.0도 npm에 출시되었습니다.", date: "2026-12-26" }}>
 ## `phone-cli` `v0.4.0`
 

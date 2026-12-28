@@ -242,10 +242,12 @@ export function createSendGate(mobile: MobileSession) {
   const extractSession = new AbortController();
   async function runSendExtract(action: string, tree: string, signal: AbortSignal | undefined): Promise<SendExtractRun> {
     try {
-      if (extractSession.signal.aborted) return { outcome: null, latencyMs: null, doneAt: performance.now() };
+      if (mobile.judgeSessionClosed || extractSession.signal.aborted || mobile.shadowJudgeSignal.aborted) {
+        return { outcome: null, latencyMs: null, doneAt: performance.now() };
+      }
       const input = buildSendExtractInput(egress.project(mobile.judgeTask), egress.project(action), egress.project(tree), screenTrailText(egress.project(mobile.screenTrail)), egress.project(sendScreens.slice(0, -1)));
       const result = await extract("send_extract", input.fields, input.state, {
-        signal: AbortSignal.any([extractSession.signal, ...(signal ? [signal] : [])]), timeoutMs: SEND_EXTRACT_MAX_WAIT_MS, logFields: { session_id: config.session_id }, onUsage: mobile.onJudgeUsage,
+        signal: AbortSignal.any([extractSession.signal, mobile.shadowJudgeSignal, ...(signal ? [signal] : [])]), timeoutMs: SEND_EXTRACT_MAX_WAIT_MS, logFields: { session_id: config.session_id }, onUsage: mobile.onJudgeUsage,
       });
       return { outcome: result ? sendExtractOutcome(result, input) : null, latencyMs: result?.latencyMs ?? null, doneAt: performance.now() };
     } catch {
@@ -318,7 +320,15 @@ export function createSendGate(mobile: MobileSession) {
   let transferInFlight = false;
   let transferSkipped = 0;
   async function runTransferReadback(form: TransferForm, saved: string): Promise<void> {
-    if (form.fields.size < 2 || mobile.sessionHasSecrets) return;
+    if (
+      form.fields.size < 2 ||
+      mobile.sessionHasSecrets ||
+      mobile.judgeSessionClosed ||
+      extractSession.signal.aborted ||
+      mobile.shadowJudgeSignal.aborted
+    ) {
+      return;
+    }
     if (transferInFlight) {
       transferSkipped++;
       console.info(`[judge] ${JSON.stringify({ judge: "transfer_readback", session_id: config.session_id, skipped: "in_flight", skipped_total: transferSkipped })}`);
@@ -329,7 +339,7 @@ export function createSendGate(mobile: MobileSession) {
       const input = buildTransferInput(egress.project(form), egress.project(saved));
       if (Object.keys(input.saved.fields).length < 2) return;
       const opts = {
-        signal: extractSession.signal, timeoutMs: TRANSFER_READBACK_MAX_WAIT_MS,
+        signal: AbortSignal.any([extractSession.signal, mobile.shadowJudgeSignal]), timeoutMs: TRANSFER_READBACK_MAX_WAIT_MS,
         logFields: { session_id: config.session_id }, onUsage: mobile.onJudgeUsage,
       };
       const [source, savedRead] = await Promise.all([
@@ -338,7 +348,7 @@ export function createSendGate(mobile: MobileSession) {
           : Promise.resolve(null),
         extract("transfer_saved", input.saved.fields, input.saved.state, opts),
       ]);
-      if (!source && !savedRead) return;
+      if ((!source && !savedRead) || mobile.judgeSessionClosed) return;
       const o = transferOutcome(source, savedRead, input);
       const fields = {
         judge: "transfer_readback", session_id: config.session_id, mode: judgeMode("TRANSFER_READBACK"), source_pick: input.sourcePick, image: input.withImage,
@@ -347,6 +357,7 @@ export function createSendGate(mobile: MobileSession) {
       console.info(`[judge] ${JSON.stringify(fields)}`);
       mobile.journalJudgeVerdict("lusor-judge-shadow", { ...fields, checks: o.fields.map(transferRow) });
     } catch (error) {
+      if (mobile.judgeSessionClosed || extractSession.signal.aborted || mobile.shadowJudgeSignal.aborted) return;
       console.warn("[mobile-use] transfer read-back skipped:", String(error).slice(0, 200));
     } finally {
       transferInFlight = false;
@@ -451,7 +462,13 @@ export function createSendGate(mobile: MobileSession) {
     const extraction = extractMode === "shadow" || extractMode === "on" ? runSendExtract(action, tree, signal) : null;
     let clefAt = performance.now();
     let openedFrom: ReadScreen | null = null;
-    const shadow = (clef: string) => { clefAt = performance.now(); void extraction?.then((run) => logSendExtract(extractMode, run, clef, clefAt, false, openedFrom !== null)); };
+    const shadow = (clef: string) => {
+      clefAt = performance.now();
+      void extraction?.then((run) => {
+        if (mobile.judgeSessionClosed) return;
+        logSendExtract(extractMode, run, clef, clefAt, false, openedFrom !== null);
+      });
+    };
     const refuse = async (kind: "no" | "unsure" | "error", answer?: { choice?: string; p?: number }) => { shadow(kind); return refuseSend(kind, answer); };
     const useLocalModel = judgeSettings().transport === null && !isJudgeConfigured();
     const waitMs = useLocalModel ? LOCAL_MODEL_SEND_CHECK_MAX_WAIT_MS : SEND_CHECK_MAX_WAIT_MS;

@@ -4,6 +4,18 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.14 (2026-12-28)
+
+### Added
+
+- **Community app skill (`skills-unverified/`).** Added Material Files for Android ([#162](https://github.com/lusor-ai/lusor/pull/162) by [@Refaat2020](https://github.com/Refaat2020)).
+
+### Fixed
+
+- **ADB server startup diagnostics in Rust `lusor doctor` (`crates/lusor-cli`, `crates/lusor-drivers`).** Reported the underlying `adb` daemon fatal log line and port-conflict recovery hint when the ADB server fails to start, matching `@lusor/cli`. [#170](https://github.com/lusor-ai/lusor/pull/170) by [@juanjosezap](https://github.com/juanjosezap).
+- **Screen capture and visual fallback reliability (`apps/agent-service`).** Added guarded native screenshot fallback when a live video stream misses a frame or rejects capture, visual fallback when Android accessibility returns an empty window (`null` root) or when iOS accessibility times out, and cleaner teardown of background verification tasks.
+- **Public Cloud changelog updates (`docs/`).** Published the December 28 Lusor Cloud reliability updates in the English and Korean changelogs (`docs/changelog.mdx`, `docs/ko/changelog.mdx`).
+
 ## 0.7.13 (2026-12-28)
 
 ### Added
@@ -21,7 +33,7 @@ with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sd
 
 - **Target apps list and App Evaluation guides (`TARGET-APPS.md`, `challenges/`, `skills/`, `skills-unverified/`).** Added `TARGET-APPS.md` with Tier 1 missing apps and Tier 2 stress-evaluation targets, and updated the challenge and skill guides to the three-part App Evaluation, Skill, and Proof bar.
 - **Community health and contributor guides (`CODE_OF_CONDUCT.md`, `CONTRIBUTORS.md`, `AGENTS.md`, `CLAUDE.md`, `.github/pull_request_template.md`, `CONTRIBUTING.md`).** Added the Contributor Covenant Code of Conduct, pull request template, contributor recognition list, agent contributor guides, and updated contributing instructions covering per-contributor `Co-authored-by:` commit credit and AI-assisted pull request disclosure.
-- **Resident Android engine daemon (`apps/android-engine`).** Added local-socket and stdio daemon mode (`LocalMain --serve --stdio`) with JVM unit tests.
+- **Resident Android engine daemon (`apps/android-engine`).** Added local-socket and stdio daemon mode (`LocalMain --serve --stdio`).
 - **Opt-in local latency tracing, persistent Android engine driver, and Android screen-read elision (`packages/local`, `apps/agent-service`).** Added `--trace <file>` (`LUSOR_BENCH_TRACE`) metadata-only JSONL tracing, opt-in `AndroidEngineDriver` (`LUSOR_ANDROID_ENGINE=1`) over `LocalMain --serve --stdio`, and Android JSON screen-read elision. [#155](https://github.com/lusor-ai/lusor/pull/155) by [@leonhelfinger](https://github.com/leonhelfinger).
 - **Multi-form-factor and `phone-cli` starter examples (`examples/`).** Added `examples/device-cli-multi-form-factor` and updated `examples/phone-cli-starter`.
 - **Community app skills (`skills-unverified/`).** Added Simple Time Tracker ([#156](https://github.com/lusor-ai/lusor/pull/156) by [@justhamzashahid](https://github.com/justhamzashahid)) and Catima ([#163](https://github.com/lusor-ai/lusor/pull/163) by [@Sohaibasif8532](https://github.com/Sohaibasif8532)) for Android.

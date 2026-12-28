@@ -19,7 +19,7 @@ import { verifyScreenTypedView, type ScreenBox, type ScreenTapOrigin, type TypeM
 export function registerAndroid(mobile: MobileSession): void {
   const {
     config, registerToolMU, processProgressField, PACKAGE_RE, dispatchTypedVerb, withMaybeCapture,
-    firstScreenAsTheAppReads, elementDisplayLabel, readPolicy, deviceProfile, screenReaderNow,
+    firstScreenAsTheAppReads, elementDisplayLabel, readPolicy, deviceProfile, screenReaderNow, pictureReader,
     a11yEngine, screenshotsBlocked, sleepWithAbort, launching, sessionShotCache,
     sessionCheckerProblem, jevAskEgress, onJudgeUsage, screenReaderFor, postActionWait, chainUiRead,
     readMode, byokVision, byokScreen, readScreenWithApp, commitScreenRead, captureUiViaSidecar, chromeChecked,
@@ -28,7 +28,7 @@ export function registerAndroid(mobile: MobileSession): void {
     typedFieldMismatch, retypeAndReadBack, typedValueConfirmed, noteTransferTyped,
     typeMismatchMessage, typedLiteralNote, ACTIVITY_RE, guessedLaunchRefusal, noteLaunchFailure,
     openAppFailureHint, registerDeviceMode, deviceScriptHooks, interactEngine, readIsCurrent,
-    uiStateResult, egress, IOS_TYPED_LINE_PT, logTypeRetry,
+    uiStateResult, androidNullRootScreenFallback, egress, IOS_TYPED_LINE_PT, logTypeRetry,
   } = mobile;
 
   const observedForegroundApp = (): string => (
@@ -185,7 +185,8 @@ export function registerAndroid(mobile: MobileSession): void {
         },
       },
       size: () => {
-        const s = screenReaderNow()?.size() ?? mobile.lastCaptureSize;
+        const s = screenReaderNow()?.size()
+          ?? (mobile.latestReadIsTree ? mobile.lastCaptureSize : pictureReader?.size() ?? mobile.lastCaptureSize);
         return s && s.width > 0 && s.height > 0 ? s : null;
       },
       backButton: () => null,
@@ -262,7 +263,24 @@ export function registerAndroid(mobile: MobileSession): void {
           : null;
         pendingAndroidSettle = null;
         const read: CaptureBundleResult = held ? { ok: true, bundle: held } : await captureUiViaSidecar(captureOpts, signal);
-        if (!read.ok) throw new Error(read.error);
+        if (!read.ok) {
+          const visual = await androidNullRootScreenFallback(read.error, signal, {
+            fresh: fresh ?? false,
+            observational,
+          });
+          if (visual) {
+            return {
+              text: visual.text,
+              tree: visual.text,
+              els: visual.els as DeviceElement[],
+              size: visual.size,
+              source: "screen",
+              ...(visual.app ? { app: visual.app } : {}),
+              settled: true,
+            };
+          }
+          throw new Error(read.error);
+        }
         const bundle = observational ? read.bundle : await chromeChecked(read.bundle, signal);
         await commitCaptureSideEffects(bundle);
         const text = raw && !afterAction
@@ -495,6 +513,12 @@ export function registerAndroid(mobile: MobileSession): void {
           const text = (r.content ?? []).flatMap((c) => (c.type === "text" ? [c.text ?? ""] : [])).join("\n");
           if ((r.details as { error?: unknown } | undefined)?.error === true) {
             throw new Error(egress.project(text).slice(0, 200) || "the screen could not be read");
+          }
+          if (r.details?.source === "screenshot") {
+            const listed = pictureReader?.current();
+            const app = listed?.app?.trim()
+              || (typeof r.details?.app === "string" && r.details.app.trim() ? r.details.app.trim() : undefined);
+            return { els: (listed?.els as DeviceElement[] | undefined) ?? [], text, ...(app ? { app } : {}) };
           }
           const app = resolvedCaptureApp(mobile.lastCaptureNodes);
           return { els: androidDeviceEls(), text, ...(app ? { app } : {}) };

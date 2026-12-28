@@ -38,12 +38,22 @@ export function getAddressOpener(sessionId: string): AddressOpener | null {
   return addressOpeners.get(sessionId) ?? null;
 }
 
+const judgeTeardowns = new Map<string, () => void>();
+
+export function registerJudgeTeardown(sessionId: string, teardown: () => void): void {
+  if (!sessionId) return;
+  judgeTeardowns.set(sessionId, teardown);
+}
+
 export function forgetMechanicalRunners(sessionId: string): void {
   scrapeRunners.delete(sessionId);
   interactRunners.delete(sessionId);
   directRunners.delete(sessionId);
   addressOpeners.delete(sessionId);
   partialOutputs.delete(sessionId);
+  const teardown = judgeTeardowns.get(sessionId);
+  judgeTeardowns.delete(sessionId);
+  teardown?.();
 }
 
 export interface PartialOutput {

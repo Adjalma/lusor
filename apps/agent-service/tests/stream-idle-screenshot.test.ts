@@ -261,7 +261,7 @@ describe("explicit phone_screenshot during transient stream_idle fallback", () =
     expect(deviceScreenshot).toBeDefined();
 
     await bgScreenshot.execute("idle-trigger", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX);
-    expect(harness.counts()).toEqual({ streamFrameCalls: 1, takeScreenshotCalls: 0, latestScreenshotCalls: 0 });
+    expect(harness.counts()).toEqual({ streamFrameCalls: 1, takeScreenshotCalls: 1, latestScreenshotCalls: 0 });
     harness.resetCounts();
 
     harness.setStreamFrame(async () => ({
@@ -284,21 +284,26 @@ describe("explicit phone_screenshot during transient stream_idle fallback", () =
     expect(later.details).toMatchObject({ ok: true, has_image: true });
   });
 
-  test("falls back to Android direct take_screenshot when stream stays idle and restores pictureMissed for background reads", async () => {
-    const harness = await setupAndroidSession({
-      takeScreenshot: async () => ({
-        answered: true,
-        reply: {
-          ok: true,
-          capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 },
-        },
-      }),
-    });
+  test("falls back to Android take_screenshot when stream stays idle and clears pictureMissed once native capture succeeds", async () => {
+    const harness = await setupAndroidSession();
     const bgScreenshot = harness.tools.get("screenshot")!;
     const deviceScreenshot = harness.tools.get("phone_screenshot")!;
 
     await bgScreenshot.execute("idle-trigger", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX);
+    expect(harness.counts()).toEqual({ streamFrameCalls: 1, takeScreenshotCalls: 1, latestScreenshotCalls: 0 });
     harness.resetCounts();
+
+    const quietBg = await bgScreenshot.execute("bg-still-quiet", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX);
+    expect(harness.counts()).toEqual({ streamFrameCalls: 0, takeScreenshotCalls: 0, latestScreenshotCalls: 0 });
+    expect(quietBg.details).toMatchObject({ error: true });
+
+    harness.setTakeScreenshot(async () => ({
+      answered: true,
+      reply: {
+        ok: true,
+        capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 },
+      },
+    }));
 
     const first = await deviceScreenshot.execute("shot-fallback-1", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX);
     expect(harness.counts()).toEqual({ streamFrameCalls: 1, takeScreenshotCalls: 1, latestScreenshotCalls: 0 });
@@ -306,10 +311,11 @@ describe("explicit phone_screenshot during transient stream_idle fallback", () =
     expect((first as { structuredContent?: unknown }).structuredContent).toEqual({ width: 480, height: 1000 });
 
     harness.resetCounts();
-    const quietBg = await bgScreenshot.execute("bg-still-quiet", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX);
-    expect(harness.counts()).toEqual({ streamFrameCalls: 0, takeScreenshotCalls: 0, latestScreenshotCalls: 0 });
-    expect(quietBg.details).toMatchObject({ error: true });
+    const recoveredBg = await bgScreenshot.execute("bg-recovered-via-native", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX);
+    expect(harness.counts()).toEqual({ streamFrameCalls: 1, takeScreenshotCalls: 1, latestScreenshotCalls: 0 });
+    expect(recoveredBg.details).toMatchObject({ ok: true, has_image: true });
 
+    harness.resetCounts();
     harness.setTakeScreenshot(async () => ({ answered: true, reply: { ok: true, command_id: "cmd-latest" } }));
     harness.setLatestScreenshot(async () => ({
       answered: true,
@@ -396,17 +402,18 @@ describe("explicit phone_screenshot during transient stream_idle fallback", () =
         reason: "dropped",
         miss: "stream_lost",
       }),
-      takeScreenshot: async () => ({
-        answered: true,
-        reply: { ok: true, capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 } },
-      }),
     });
     const bgScreenshot = harness.tools.get("screenshot")!;
     const deviceScreenshot = harness.tools.get("phone_screenshot")!;
 
     await bgScreenshot.execute("downgrade-trigger", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX);
-    expect(harness.counts().streamFrameCalls).toBe(1);
+    expect(harness.counts()).toEqual({ streamFrameCalls: 1, takeScreenshotCalls: 1, latestScreenshotCalls: 0 });
     harness.resetCounts();
+
+    harness.setTakeScreenshot(async () => ({
+      answered: true,
+      reply: { ok: true, capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 } },
+    }));
 
     await expect(
       deviceScreenshot.execute("shot-after-gone", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX),

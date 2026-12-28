@@ -79,8 +79,8 @@ import {
 } from "./journal.js";
 import { type ShellCommandResult, createDispatch } from "./dispatch.js";
 import {
-  getPendingFailure, notePendingFailure, getAwakeableOutcome, forgetMechanicalRunners, resolveAwakeableRaw,
-  rejectAwakeableRaw, appMapFlushes, noteAwakeableOutcome, type PartialOutput, recordingFinalized,
+  getPendingFailure, notePendingFailure, getAwakeableOutcome, forgetMechanicalRunners, registerJudgeTeardown,
+  resolveAwakeableRaw, rejectAwakeableRaw, appMapFlushes, noteAwakeableOutcome, type PartialOutput, recordingFinalized,
 } from "./registry.js";
 import {
   DEVICE_SNAPSHOT_TOOL, CODEMODE_SCRIPT_TOOLS, DEVICE_MUTATING_TOOLS, DEVICE_TOOL_SET, namingReadTool,
@@ -1110,6 +1110,13 @@ async function createSession(
   let taskReminder = withoutBindingNote(config.task);
   let judgeSteps: JudgeStep[] = [];
   let judgeSessionClosed = false;
+  const shadowJudgeAbort = new AbortController();
+  const closeJudgeSession = (): void => {
+    judgeSessionClosed = true;
+    if (!shadowJudgeAbort.signal.aborted) shadowJudgeAbort.abort();
+    if (!extractSession.signal.aborted) extractSession.abort();
+  };
+  registerJudgeTeardown(config.session_id, closeJudgeSession);
   const JUDGE_MAX_IN_FLIGHT = 2;
   const JUDGE_MAX_RESULT_CHARS = 64_000;
   let judgeInFlight = 0;
@@ -1197,7 +1204,7 @@ async function createSession(
   }
 
   function startFailedCallJudge(failed: JudgeStep, mode: "shadow" | "on") {
-    if (spendCapStopped) return null;
+    if (spendCapStopped || judgeSessionClosed || shadowJudgeAbort.signal.aborted) return null;
     if (judgeInFlight >= JUDGE_MAX_IN_FLIGHT) {
       console.info(`[judge] ${JSON.stringify({ judge: "failed_call_shadow", session_id: config.session_id, call_id: failed.callId, step: failed.stepIdx, ok: false, error: "skipped_in_flight_cap" })}`);
       return null;
@@ -1205,7 +1212,11 @@ async function createSession(
     const { state, questions } = buildFailedCallJudgeInput(egress.project(judgeTask), egress.project(judgeSteps));
     judgeInFlight++;
     const logFields = { session_id: config.session_id, call_id: failed.callId, step: failed.stepIdx, tool: failed.tool, mode };
-    const verdict = judge("failed_call_shadow", questions, state, { logFields, onUsage: onJudgeUsage }).finally(() => {
+    const verdict = judge("failed_call_shadow", questions, state, {
+      signal: shadowJudgeAbort.signal,
+      logFields,
+      onUsage: onJudgeUsage,
+    }).finally(() => {
       judgeInFlight--;
     });
     const journal = (v: JudgeResult | null, extra: Record<string, unknown>) => {
@@ -2061,6 +2072,7 @@ async function createSession(
     opensOnTree, readScreenWithApp, commitScreenRead, chromeChecked, tapSpace, screenSession, iosMeasuredPoints,
     firstScreenAsTheAppReads, deviceReadFields, deviceProgressField, screenSnapshotResult,
     byokScreenSnapshot, noteDeviceRead, imageCheckCrops, enrichChromeOnlyTree, androidScreenWithOcr,
+    androidNullRootScreenFallback,
   } = screen;
 
   async function pauseRecordingForRestart(signal?: AbortSignal): Promise<"paused" | "not_paused" | "unconfirmed"> {
@@ -2558,6 +2570,8 @@ async function createSession(
       set judgeSteps(value: typeof judgeSteps) { judgeSteps = value; },
       get judgeSessionClosed() { return judgeSessionClosed; },
       set judgeSessionClosed(value: typeof judgeSessionClosed) { judgeSessionClosed = value; },
+      get shadowJudgeSignal() { return shadowJudgeAbort.signal; },
+      get closeJudgeSession() { return closeJudgeSession; },
       get onJudgeUsage() { return onJudgeUsage; },
       get askHumanSteering() { return askHumanSteering; },
       get elementIds() { return elementIds; },
@@ -2781,6 +2795,7 @@ async function createSession(
       get chromeChecked() { return chromeChecked; },
       get enrichChromeOnlyTree() { return enrichChromeOnlyTree; },
       get androidScreenWithOcr() { return androidScreenWithOcr; },
+      get androidNullRootScreenFallback() { return androidNullRootScreenFallback; },
       get uiStateResult() { return uiStateResult; },
       get iosMap() { return iosMap; },
       set iosMap(value: typeof iosMap) { iosMap = value; },

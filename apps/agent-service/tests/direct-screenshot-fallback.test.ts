@@ -3,6 +3,7 @@ import type {
   DeviceDriver,
   FrameOutcome,
   ScreenshotOutcome,
+  ScreenshotRequest,
 } from "@lusor/local/device-driver";
 import { resolveDeviceProfile } from "@lusor/local/device-profile";
 import { TREE_READS_NO_PICTURE, type ReadMode } from "@lusor/local/read-gate";
@@ -65,6 +66,7 @@ function makeHarness(opts: HarnessOptions = {}) {
   let captureCalls = 0;
   let takeScreenshotCalls = 0;
   let latestScreenshotCalls = 0;
+  const takeScreenshotRequests: ScreenshotRequest[] = [];
   const captureOptsLog: CaptureOpts[] = [];
   const infoLogs: string[] = [];
 
@@ -83,8 +85,9 @@ function makeHarness(opts: HarnessOptions = {}) {
     async shell() {
       return { answered: false, status: 501, error: "unused" };
     },
-    async takeScreenshot(_request, signal) {
+    async takeScreenshot(request, signal) {
       takeScreenshotCalls++;
+      takeScreenshotRequests.push(request);
       if (typeof opts.takeScreenshot === "function") return opts.takeScreenshot(signal);
       return opts.takeScreenshot ?? { answered: false, status: 503, body: "unavailable" };
     },
@@ -234,13 +237,17 @@ function makeHarness(opts: HarnessOptions = {}) {
     setBlocked: (value: boolean) => {
       blocked = value;
     },
+    bumpMutationSeq: () => {
+      mobile.deviceMutationSeq++;
+    },
     counts: () => ({ captureCalls, takeScreenshotCalls, latestScreenshotCalls }),
+    takeScreenshotRequests,
     captureOptsLog,
     infoLogs,
   };
 }
 
-describe("InteractEngine takeScreenshot Android fallback", () => {
+describe("InteractEngine takeScreenshot universal fallback", () => {
   test("stream hit on Android returns stream frame with zero takeScreenshot calls", async () => {
     const harness = makeHarness({
       platform: "android",
@@ -295,6 +302,7 @@ describe("InteractEngine takeScreenshot Android fallback", () => {
       takeScreenshotCalls: 1,
       latestScreenshotCalls: 0,
     });
+    expect(harness.takeScreenshotRequests).toEqual([{ sessionId: "sess-shot-fallback" }]);
     expect(harness.infoLogs.some((line) => line.includes("[direct-screenshot] fallback=take_screenshot"))).toBe(true);
   });
 
@@ -471,13 +479,122 @@ describe("InteractEngine takeScreenshot Android fallback", () => {
     expect(harness.counts().latestScreenshotCalls).toBe(0);
   });
 
-  test("non-Android (ios) does not call take_screenshot fallback on stream miss", async () => {
+  test("stream hit on iOS returns stream frame with zero takeScreenshot calls", async () => {
     const harness = makeHarness({
+      platform: "ios",
+      captureForScreen: async () => ({
+        data: STREAM_PNG_B64,
+        mimeType: "image/png",
+        takenAtMs: Date.now(),
+        at: performance.now(),
+        frameAgeMs: 10,
+        settled: true,
+      }),
+    });
+
+    const result = await harness.interactEngine.screenshot();
+    expect(result).toEqual({
+      data: STREAM_PNG_B64,
+      mimeType: "image/png",
+      width: 1080,
+      height: 2400,
+    });
+    expect(harness.counts()).toEqual({
+      captureCalls: 1,
+      takeScreenshotCalls: 0,
+      latestScreenshotCalls: 0,
+    });
+    expect(harness.captureOptsLog).toEqual([{ settle: true, probe: true, nonTerminal: true }]);
+  });
+
+  test("stream miss on iOS falls back to native take_screenshot (inline and latest_screenshot)", async () => {
+    const inlineHarness = makeHarness({
       platform: "ios",
       captureForScreen: async () => null,
       takeScreenshot: {
         answered: true,
-        reply: { ok: true, capture: { png_base64: FALLBACK_PNG_B64 } },
+        reply: {
+          ok: true,
+          capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 },
+        },
+      },
+    });
+
+    const inlineResult = await inlineHarness.interactEngine.screenshot();
+    expect(inlineResult).toEqual({
+      data: FALLBACK_PNG_B64,
+      mimeType: "image/png",
+      width: 720,
+      height: 1600,
+    });
+    expect(inlineHarness.counts()).toEqual({
+      captureCalls: 1,
+      takeScreenshotCalls: 1,
+      latestScreenshotCalls: 0,
+    });
+    expect(inlineHarness.takeScreenshotRequests).toEqual([{ sessionId: "sess-shot-fallback", native: true }]);
+    expect(inlineHarness.captureOptsLog).toEqual([{ settle: true, probe: true, nonTerminal: true }]);
+
+    const latestHarness = makeHarness({
+      platform: "ios",
+      captureForScreen: async () => null,
+      takeScreenshot: { answered: true, reply: { ok: true, command_id: "cmd-ios-fresh" } },
+      latestScreenshot: async () => ({
+        answered: true,
+        reply: {
+          data: FALLBACK_PNG,
+          mimeType: "image/png",
+          takenAtMs: Date.now(),
+        },
+      }),
+    });
+
+    const latestResult = await latestHarness.interactEngine.screenshot();
+    expect(latestResult).toEqual({
+      data: FALLBACK_PNG_B64,
+      mimeType: "image/png",
+      width: 720,
+      height: 1600,
+    });
+    expect(latestHarness.counts()).toEqual({
+      captureCalls: 1,
+      takeScreenshotCalls: 1,
+      latestScreenshotCalls: 1,
+    });
+    expect(latestHarness.takeScreenshotRequests).toEqual([{ sessionId: "sess-shot-fallback", native: true }]);
+  });
+
+  test("mutated deviceMutationSeq during fallback fails closed without returning image", async () => {
+    const mutatedHarness = makeHarness({
+      platform: "ios",
+      captureForScreen: async () => null,
+      takeScreenshot: async () => {
+        mutatedHarness.bumpMutationSeq();
+        return {
+          answered: true,
+          reply: { ok: true, capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 } },
+        };
+      },
+    });
+
+    await expect(mutatedHarness.interactEngine.screenshot()).rejects.toThrow(
+      "the screen's picture could not be taken: the phone did not supply a fresh frame",
+    );
+    expect(mutatedHarness.counts()).toEqual({
+      captureCalls: 1,
+      takeScreenshotCalls: 1,
+      latestScreenshotCalls: 0,
+    });
+  });
+
+  test("deviceless session makes zero take_screenshot calls on stream miss", async () => {
+    const harness = makeHarness({
+      platform: "ios",
+      deviceless: true,
+      captureForScreen: async () => null,
+      takeScreenshot: {
+        answered: true,
+        reply: { ok: true, capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 } },
       },
     });
 
@@ -489,6 +606,5 @@ describe("InteractEngine takeScreenshot Android fallback", () => {
       takeScreenshotCalls: 0,
       latestScreenshotCalls: 0,
     });
-    expect(harness.captureOptsLog).toEqual([{ settle: true }]);
   });
 });

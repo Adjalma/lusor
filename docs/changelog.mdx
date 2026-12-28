@@ -4,6 +4,30 @@ description: "New features and changes in the Lusor app, the API, Lusor Phones a
 rss: true
 ---
 
+<Update label="December 28, 2026" description="December 28" tags={["Cloud Phones", "Agents", "MCP", "Billing", "Android", "iOS"]} rss={{ title: "December 28, 2026", description: "Lusor Cloud adds automatic native screenshot and visual screen fallbacks for iOS and Android runs, improves paired iPhone reliability and web dashboard setup guidance, updates new Cloud iPhone pricing to $80/month monthly or $65/month annually ($780/year), and clarifies checkout summaries and MCP credit prompts.", date: "2026-12-28" }}>
+## Run reliability and automatic fallback recovery
+
+**iOS and Android runs recover automatically from video stream drops and accessibility read failures.**
+
+- When a live video stream drops or rejects a frame on iPhone or Android, runs fall back to native screenshots so tasks continue instead of failing mid-run.
+- When an Android app returns an empty accessibility window or an iPhone accessibility read times out, runs fall back to visual screen reading and clean up sessions more reliably on exit.
+- Android video streams recover frame decoding more smoothly during unstable connections.
+
+## Paired iPhone reliability and web setup guidance
+
+**Paired iPhones stay on the active app during accessibility stalls, and the web dashboard shows clearer setup guidance.**
+
+- Paired iPhones skip unintended Home presses when the screen is already active during an accessibility stall and reconnect more reliably after connection interruptions.
+- The Lusor web dashboard shows clearer setup and attention messages when a paired Mac or phone needs attention.
+
+## Cloud iPhone pricing and checkout prompts
+
+**New Cloud iPhone purchases are now $80/month billed monthly, or $65/month billed annually ($780/year, 18.75% savings).** See [Personal vs Cloud](/phones/personal-vs-cloud).
+
+- Previously purchased Cloud iPhones keep their rate at renewal, and the 10,000 non-expiring credit bonus on purchase is unchanged.
+- Checkout summaries explain the $5 credit pack and Hobby plan allowances more clearly, and when an MCP call runs out of credits, the prompt includes direct links to buy a $5 top-up or upgrade to the Hobby plan.
+</Update>
+
 <Update label="December 26, 2026" description="December 26" tags={["Integrations", "CLI", "MCP", "API", "Cloud Phones"]} rss={{ title: "December 26, 2026", description: "phone-cli v0.4.0 ships all 19 flat CLI commands, 15 MCP tools in tools/list (16 accepted names with phone_cdp alias), 4 embedded skill files, phone read, phone browser, phone map, phone walk, phone live, phone record, and phone watch; and @lusor/agent-device 0.1.0 is live on npm for Callstack agent-device.", date: "2026-12-26" }}>
 ## `phone-cli` `v0.4.0`
 
