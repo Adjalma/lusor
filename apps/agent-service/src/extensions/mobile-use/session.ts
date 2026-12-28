@@ -12,7 +12,7 @@ import {
   unregisterSessionEgress,
 } from "@lusor/local/egress";
 import { PHONE_MAY_BE_DOWN, phoneServices, RESTART_NOT_AVAILABLE, type PhoneRestartResult } from "../../phone-services.js";
-import { sessionChannel } from "../../session-channel.js";
+import { hasSessionChannel, sessionChannel } from "../../session-channel.js";
 import {
   extract as extractRaw, judge as judgeRaw, judgeMode, type JudgeImage, type JudgeResult, type JudgeUsage,
   type JudgeUsageSink,
@@ -1535,7 +1535,7 @@ async function createSession(
   });
   const parkState: {
     asking: boolean;
-    pending: { correlationId: string; secure: boolean; question: string } | null;
+    pending: { correlationId: string; secure: boolean; question: string; options?: string[] } | null;
     parked: boolean;
   } = { asking: false, pending: null, parked: false };
 
@@ -1547,6 +1547,11 @@ async function createSession(
   ): Promise<{ correlationId: string } | "cancelled" | null> {
     const askCorrelationId = crypto.randomUUID();
     postSettleBaseline = undefined;
+    if (!hasSessionChannel()) {
+      // A local run registers no channel, so the relay throws every time: park now instead of after the retry delays.
+      console.warn(`[mobile-use] no session channel for session ${config.session_id}; parking under ${askCorrelationId}`);
+      return { correlationId: askCorrelationId };
+    }
     const RELAY_RETRY_DELAYS_MS = [0, 2_000, 5_000];
     const abortableSleep = (ms: number) =>
       new Promise<void>((resolve) => {
@@ -1714,6 +1719,10 @@ async function createSession(
         "awaiting_human",
         "Waiting for human input — run parked",
       );
+      if (parkResult.status === "awaiting_human") {
+        parkResult.question = ask.question;
+        if (ask.options) parkResult.options = ask.options;
+      }
       const PARK_RESOLVE_DELAYS_MS = [0, 2_000, 5_000, 10_000, 20_000];
       for (const delayMs of PARK_RESOLVE_DELAYS_MS) {
         if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
