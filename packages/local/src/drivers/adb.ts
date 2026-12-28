@@ -540,7 +540,8 @@ export class AdbDriver implements DeviceDriver {
           const cleared = await this.clearFocused(signal);
           if (!cleared.ok) return cleared;
         }
-        return this.typeText(verb, text, signal, verb === "type_secret");
+        const isSecret = verb === "type_secret" || p.secret === true;
+        return this.typeText(verb, text, signal, isSecret);
       }
       case "clear": {
         const focus = await this.focusTarget(p, signal);
