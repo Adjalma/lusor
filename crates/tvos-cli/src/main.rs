@@ -12,17 +12,76 @@ const DEFAULT_PLATFORM: &str = "ios";
 
 const SKIP_PLATFORM_COMMANDS: &[&str] = &["help", "version", "skill", "mcp", "browser", "cdp"];
 
-const GLOBAL_VALUE_FLAGS: &[&str] = &[
+const VALUE_FLAGS: &[&str] = &[
     "-d",
     "--device",
     "--platform",
     "-p",
+    "--daemon-sock",
     "--wda-url",
     "--vphone-sock",
     "--vphone-url",
+    "--x86sim-bin",
+    "--x86sim-url",
+    "--x86sim-sock",
     "--session",
     "--id",
+    "--lease",
+    "--wait-secs",
     "--format",
+    "--agent",
+    "--amount",
+    "--app",
+    "--audio-device",
+    "--bearer-token-env",
+    "--bind",
+    "--bundle-prefix",
+    "--byok-model",
+    "--byok-url",
+    "--checkpoint",
+    "--client",
+    "--code-env",
+    "--derived-data",
+    "--desc",
+    "--dir",
+    "--duration-s",
+    "--fps",
+    "--from-title",
+    "--holder",
+    "--idle-secs",
+    "--index",
+    "--instance-id",
+    "--interval-ms",
+    "--log-path",
+    "--loop-threshold",
+    "--max-depth",
+    "--max-frames",
+    "--max-steps",
+    "--model",
+    "--ms",
+    "--ocr",
+    "--out",
+    "--port",
+    "--protocol",
+    "--read",
+    "--ref",
+    "--remote-port",
+    "--res",
+    "--resume",
+    "--scope",
+    "--seq",
+    "--som-out",
+    "--steps",
+    "--tab",
+    "--target",
+    "--team",
+    "--text",
+    "--timeout-s",
+    "--to",
+    "--token",
+    "--transcribe",
+    "--url",
+    "--wda-source",
 ];
 
 const USAGE: &str = "\
@@ -53,7 +112,8 @@ Examples:
   tvos-cli press dpad_right
   tvos-cli press dpad_center
   tvos-cli press menu
-  tvos-cli --vphone-sock ~/.vphone/machines/tv/vphone.sock devices  (requires phone-cli 0.6.0+)
+  tvos-cli --vphone-sock ~/.vphone/machines/tv/vphone.sock devices
+  tvos-cli --x86sim-bin /usr/local/bin/x86sim devices              (optional Linux x86sim)
 
 Options:
   -V, --version                        Print version
@@ -91,7 +151,7 @@ fn should_inject_platform(args: &[String]) -> bool {
         {
             return false;
         }
-        if GLOBAL_VALUE_FLAGS.contains(&arg) {
+        if VALUE_FLAGS.contains(&arg) {
             i += 2;
             continue;
         }
@@ -143,7 +203,7 @@ fn normalize_platform_args(args: &[String]) -> Vec<String> {
             i += 1;
             continue;
         }
-        if GLOBAL_VALUE_FLAGS.contains(&arg) {
+        if VALUE_FLAGS.contains(&arg) {
             out.push(args[i].clone());
             if let Some(val) = args.get(i + 1) {
                 out.push(val.clone());
@@ -243,7 +303,7 @@ fn resolve_backend(
     if let Some(program) = find_on_path("npx", path_env) {
         return Ok(BackendCommand {
             program,
-            prefix_args: vec!["--yes".to_string(), "phone-cli@0.5.0".to_string()],
+            prefix_args: vec!["--yes".to_string(), "phone-cli@0.6.1".to_string()],
         });
     }
 
@@ -386,6 +446,26 @@ mod tests {
             build_forwarded_args(&to_strings(&["--json", "snapshot", "-i"])),
             to_strings(&["--platform", "ios", "--json", "snapshot", "-i"])
         );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&[
+                "--x86sim-bin",
+                "/usr/local/bin/x86sim",
+                "-d",
+                "tv1",
+                "press",
+                "menu"
+            ])),
+            to_strings(&[
+                "--platform",
+                "ios",
+                "--x86sim-bin",
+                "/usr/local/bin/x86sim",
+                "-d",
+                "tv1",
+                "press",
+                "menu"
+            ])
+        );
     }
 
     #[test]
@@ -426,6 +506,26 @@ mod tests {
             build_forwarded_args(&to_strings(&["devices", "--", "-p", "literal"])),
             to_strings(&["--platform", "ios", "devices", "--", "-p", "literal"])
         );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["-d", "-p", "devices"])),
+            to_strings(&["--platform", "ios", "-d", "-p", "devices"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["tap", "--text", "-p"])),
+            to_strings(&["--platform", "ios", "tap", "--text", "-p"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["tap", "--text", "-p=android"])),
+            to_strings(&["--platform", "ios", "tap", "--text", "-p=android"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["skill", "install", "--target", "-p"])),
+            to_strings(&["skill", "install", "--target", "-p"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["skill", "install", "--target", "-p=ios"])),
+            to_strings(&["skill", "install", "--target", "-p=ios"])
+        );
     }
 
     #[test]
@@ -464,7 +564,7 @@ mod tests {
             resolve_backend(None, path_os.as_deref()),
             Ok(BackendCommand {
                 program: npx.clone(),
-                prefix_args: to_strings(&["--yes", "phone-cli@0.5.0"]),
+                prefix_args: to_strings(&["--yes", "phone-cli@0.6.1"]),
             })
         );
         assert!(fs::remove_file(&npx).is_ok());

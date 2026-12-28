@@ -94,7 +94,15 @@ author: github-handle        # 선택: 커뮤니티 기여자의 GitHub 핸들
 
 ## 스킬 추가 및 수정
 
-새 스킬은 [`../skills-unverified/`](../skills-unverified/)에서 시작합니다. Lusor가 검토와 실제 기기 검증을 마치면 이 폴더로 이동합니다. 이 폴더 안의 기존 스킬 수정도 Lusor 에이전트의 동작을 바꾸므로 동일한 검토 절차를 거칩니다. 자세한 내용은 [CONTRIBUTING.md](../CONTRIBUTING.md)를 참고하세요.
+먼저 [`../TARGET-APPS.md`](../TARGET-APPS.md)에서 우선 대상 앱을 고릅니다. [Tier 1 미등록 인기 앱](../TARGET-APPS.md#tier-1-high-demand-missing-apps)의 새 스킬은 [`../skills-unverified/`](../skills-unverified/)에서 시작하고, [Tier 2 핵심 앱 심화 평가](../TARGET-APPS.md#tier-2-core-app-stress-evaluations)는 기존 `skills/<app>/` 스킬의 실질적인 흐름 개선이나 `references/<flow>.md` 추가 형태로 제출합니다. 계산기, 타이머, 그림판 같은 단순 오프라인 유틸리티는 실제 `phone-cli` 버그를 재현하고 수정하는 경우가 아니라면 [우선순위가 낮습니다](../TARGET-APPS.md#low-priority-apps).
+
+모든 커뮤니티 스킬 PR은 [`../TARGET-APPS.md#what-to-submit`](../TARGET-APPS.md#what-to-submit)의 3단계 **App Evaluation + Skill + Proof** 기준을 따릅니다.
+
+1. **앱 평가(`phone-cli`).** `phone-cli`(`npm install -g phone-cli` 또는 `npx -y phone-cli`, 혹은 `npx lusor-ai` / Lusor MCP)로 대상 앱에서 실제적인 다단계 작업 3~5개를 실행합니다. 지원하는 모든 로컬 연결 경로를 사용할 수 있습니다(iPhone은 `phone-cli` 네이티브 iOS 27+ 연결, 또는 격리 터널(`--wda-url`)·USB `iproxy`·iOS 시뮬레이터 기반 WebDriverAgent; Android는 Wi-Fi `adb connect` 및 무선 디버깅, USB `adb`, Android 에뮬레이터). 실행한 정확한 명령, 작업별 성공 여부, 단계 수와 지연 시간, 발견한 CLI·드라이버 버그와 앱 특이점을 기록합니다. 실제 `phone-cli` 버그를 발견했다면 [`github.com/lusor-ai/phone-cli`](https://github.com/lusor-ai/phone-cli)에 버그 이슈나 수정 PR을 열고 링크를 남깁니다.
+2. **스킬(및 선택적 정제 App Map).** 평가에서 확인한 앱 특이점을 바탕으로 실전 검증된 `skills-unverified/<app>/SKILL.md` 또는 `skills/<app>/` 실질 업데이트를 제출합니다. 필요하면 [`app_maps/SCHEMA.md`](https://github.com/lusor-ai/phone-cli/blob/main/app_maps/SCHEMA.md)와 [`phone-cli/CONTRIBUTING.md`](https://github.com/lusor-ai/phone-cli/blob/main/CONTRIBUTING.md)에 따라 `phone map sanitize`와 `phone map validate <path> --strict`로 정제·검증한 `app-map.json`을 함께 준비할 수 있습니다.
+3. **민감정보를 가린 증빙(Redacted Proof).** 자격 증명, 이메일, 전화번호, 세션 ID, 비공개 토큰을 모두 제거한 실행 출력, 로그 또는 녹화를 PR 설명에 포함합니다. **실제 기기**인지 **에뮬레이터/시뮬레이터**인지 명확히 적고, 스킬 적용 전(기본 실행)과 적용 후를 비교한 **전후(before-vs-after) 결과**를 보여 줍니다.
+
+새 스킬은 검토와 실제 기기 검증(`verification.json` 통과 기록)을 마치면 Lusor가 `skills-unverified/`에서 `skills/`로 이동합니다. `skills/` 안의 기존 스킬 수정도 Lusor 에이전트의 동작을 바꾸므로 동일한 검토와 실제 기기 검증 절차를 거칩니다. 기여물을 병합하거나 배포하려면 [https://lusor.ai/cla](https://lusor.ai/cla)에서 [Lusor Contributor License Agreement (v1.0)](../CLA.md)에 서명해야 하며, [`../challenges/README.md`](../challenges/README.md)의 채용 챌린지 평가에는 CLA 서명이 선택 사항입니다. 모든 제출은 자발적이며 회신, 일정, 면접, 채용 제안 또는 금전 보상을 보장하지 않습니다. 자세한 내용은 [CONTRIBUTING.md](../CONTRIBUTING.md)를 참고하세요.
 
 ## 크레딧 바운티
 
@@ -122,9 +130,12 @@ PR을 열기만 해서는 0 크레딧입니다. `skills-unverified/` 병합도 0
 아래 체크리스트를 PR 설명에 복사해 각 항목을 표시하세요.
 
 ```markdown
-- [ ] 폴더 이름이 스킬 이름과 일치합니다(소문자, 숫자, 하이픈): 새 스킬은 `skills-unverified/<app>/`, 기존 스킬 수정은 `skills/<app>/`.
-- [ ] `SKILL.md`에 올바른 YAML 프런트매터(`name`, `description`, `keywords`, `platform`, 그리고 `app_package` 또는 `bundle_id` 중 하나 이상)가 있습니다.
-- [ ] `verification.json`에 실제 기기 통과 기록이 들어 있으며 개인정보, 자격 증명, 내부 세션 ID가 없습니다.
+- [ ] 대상 앱이 `TARGET-APPS.md` 기준에 맞습니다(Tier 1 미등록 인기 앱 또는 Tier 2 핵심 앱 심화 평가, 단순 오프라인 유틸리티라면 실제 `phone-cli` 버그 수정 PR 링크 포함).
+- [ ] 앱 평가(`phone-cli`): 실제적인 다단계 작업 3~5개를 실행하고 명령, 성공 여부, 단계 수·지연 시간, 앱 특이점, 발견한 `lusor-ai/phone-cli` 버그 이슈·수정 PR 링크를 기록했습니다.
+- [ ] 폴더 이름이 스킬 이름과 일치합니다(소문자, 숫자, 하이픈): 새 스킬은 `skills-unverified/<app>/`, Tier 2 기존 스킬 수정은 `skills/<app>/`.
+- [ ] `SKILL.md`에 올바른 YAML 프런트매터(`name`, `description`, `keywords`, `platform`, 그리고 `app_package` 또는 `bundle_id` 중 하나 이상)가 있습니다(선택적으로 `phone map sanitize` 및 `phone map validate <path> --strict`를 통과한 `app-map.json` 포함).
+- [ ] 민감정보(자격 증명, 이메일, 전화번호, 세션 ID)를 제거한 증빙을 포함했고, 실제 기기 대 에뮬레이터/시뮬레이터 구분, 기기·OS·앱 버전, 스킬 적용 전후 비교 결과를 명시했습니다.
+- [ ] `verification.json`에 실제 기기 통과 기록이 들어 있으며(검증된 `skills/` 승격·병합에 필수) 개인정보, 자격 증명, 내부 세션 ID가 없습니다.
 - [ ] `references/*.md` 파일은 하위 폴더나 심볼릭 링크 없이 일반 마크다운 파일로만 구성되어 있습니다.
 - [ ] 스킬 파일에 엠 대시, 엔 대시, 이중 하이픈이나 보안·CAPTCHA 우회가 없으며 실행 전 사용자 확인 게이트를 유지합니다.
 - [ ] 모든 커밋에 `git commit -s` (DCO) 서명을 포함했습니다.

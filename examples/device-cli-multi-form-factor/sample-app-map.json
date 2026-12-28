@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "app": "com.example.mediaremote",
+  "platform": "ios",
+  "sanitized": true,
+  "screens": [
+    {
+      "key": "kb3e8de5d815955590eea7da08da5d68d",
+      "app": "com.example.mediaremote",
+      "title": "Home",
+      "layout": "cell,list,text|top_nav",
+      "controls": [
+        "Devices",
+        "Now Playing",
+        "Browse",
+        "Settings"
+      ]
+    },
+    {
+      "key": "k2b5248444e6234b1f7d5d3e434432e3f",
+      "app": "com.example.mediaremote",
+      "title": "Devices",
+      "layout": "cell,list,text|tab_bar",
+      "controls": [
+        "Living Room TV",
+        "Bedroom Speaker",
+        "Wearable Watch",
+        "Scan for Devices"
+      ]
+    },
+    {
+      "key": "k79cccf91fd42975bcdf79dd15bf5d1b9",
+      "app": "com.example.mediaremote",
+      "title": "Now Playing",
+      "layout": "button,slider,text|playback_bar",
+      "controls": [
+        "Play Pause",
+        "Next Track",
+        "Previous Track",
+        "Mute",
+        "Volume"
+      ]
+    },
+    {
+      "key": "k748d4eeecc25481ac783ceffc88ee34a",
+      "app": "com.example.mediaremote",
+      "title": "Settings",
+      "layout": "button,list,text|top_nav",
+      "controls": [
+        "Auto-Connect",
+        "Captions",
+        "Audio Output",
+        "About"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "kb3e8de5d815955590eea7da08da5d68d",
+      "app": "com.example.mediaremote",
+      "action": {
+        "verb": "tap",
+        "kind": "label",
+        "value": "Devices"
+      },
+      "to": "k2b5248444e6234b1f7d5d3e434432e3f",
+      "count": 4
+    },
+    {
+      "from": "kb3e8de5d815955590eea7da08da5d68d",
+      "app": "com.example.mediaremote",
+      "action": {
+        "verb": "tap",
+        "kind": "label",
+        "value": "Now Playing"
+      },
+      "to": "k79cccf91fd42975bcdf79dd15bf5d1b9",
+      "count": 3
+    },
+    {
+      "from": "kb3e8de5d815955590eea7da08da5d68d",
+      "app": "com.example.mediaremote",
+      "action": {
+        "verb": "tap",
+        "kind": "label",
+        "value": "Settings"
+      },
+      "to": "k748d4eeecc25481ac783ceffc88ee34a",
+      "count": 2
+    },
+    {
+      "from": "k2b5248444e6234b1f7d5d3e434432e3f",
+      "app": "com.example.mediaremote",
+      "action": {
+        "verb": "tap",
+        "kind": "label",
+        "value": "Living Room TV"
+      },
+      "to": "k79cccf91fd42975bcdf79dd15bf5d1b9",
+      "count": 2
+    }
+  ]
+}

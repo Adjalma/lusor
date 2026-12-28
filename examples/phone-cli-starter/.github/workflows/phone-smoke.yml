@@ -35,6 +35,8 @@ jobs:
     name: Verify phone-cli starter
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      PHONE_CLI_CMD: "npx -y phone-cli@0.6.0"
     permissions:
       contents: read
     steps:

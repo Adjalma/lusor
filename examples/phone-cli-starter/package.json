@@ -1,6 +1,6 @@
 {
   "name": "phone-cli-starter",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Zero-account forkable starter kit for driving real iPhones, Android phones, emulators, and optional Lusor Cloud Phones with phone-cli.",
   "license": "MIT",

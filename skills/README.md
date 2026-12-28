@@ -134,10 +134,53 @@ forever.
 
 ## Adding or changing a skill
 
-New skills start in [`../skills-unverified/`](../skills-unverified/). Lusor
-moves a skill here after reviewing it and verifying it on a real phone. Changes
-to a skill in this folder are reviewed the same way, because they change what
-Lusor's agent does. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+Start with [`../TARGET-APPS.md`](../TARGET-APPS.md) to pick a prioritized app.
+[Tier 1 high-demand missing apps](../TARGET-APPS.md#tier-1-high-demand-missing-apps)
+start in [`../skills-unverified/`](../skills-unverified/), and
+[Tier 2 core app stress evaluations](../TARGET-APPS.md#tier-2-core-app-stress-evaluations)
+upgrade existing verified skills in `skills/<app>/` with substantive flow or
+`references/<flow>.md` updates. Trivial offline utilities (calculators, timers,
+paint apps) are [low priority](../TARGET-APPS.md#low-priority-apps) unless your
+evaluation reproduces and fixes a real `phone-cli` bug.
+
+Every community skill pull request follows the three-part **App Evaluation +
+Skill + Proof** bar in
+[`../TARGET-APPS.md#what-to-submit`](../TARGET-APPS.md#what-to-submit):
+
+1. **App Evaluation (`phone-cli`).** Run 3 to 5 realistic multi-step tasks with
+   `phone-cli` (`npm install -g phone-cli` or `npx -y phone-cli`, or
+   `npx lusor-ai` / Lusor MCP) across any supported local connection path
+   (iPhone via native iOS 27+ in `phone-cli`, or WebDriverAgent over an
+   isolated tunnel `--wda-url`, USB `iproxy`, or iOS Simulator; Android via
+   Wi-Fi `adb connect` and Wireless Debugging, USB `adb`, or Android Emulator). Record exact commands, pass or
+   fail per task, step count and latency, and every CLI or driver bug or app
+   quirk encountered. Open a bug issue or fix pull request in
+   [`github.com/lusor-ai/phone-cli`](https://github.com/lusor-ai/phone-cli) for
+   any real `phone-cli` bug discovered and link it in your pull request.
+2. **Skill (plus optional sanitized App Map).** Submit a battle-tested
+   `skills-unverified/<app>/SKILL.md` or a substantive `skills/<app>/` update
+   grounded in those observed quirks. Optionally capture, scrub, and validate a
+   companion `app-map.json` using `phone map sanitize` and
+   `phone map validate <path> --strict` per
+   [`app_maps/SCHEMA.md`](https://github.com/lusor-ai/phone-cli/blob/main/app_maps/SCHEMA.md)
+   and
+   [`phone-cli/CONTRIBUTING.md`](https://github.com/lusor-ai/phone-cli/blob/main/CONTRIBUTING.md).
+3. **Redacted Proof.** Include redacted run output, logs, or recordings in the
+   pull request description with zero credentials, emails, phone numbers,
+   session IDs, or private tokens. Label clearly whether you ran on a **real
+   phone** or an **emulator/simulator**, and show **before-vs-after** results
+   (baseline run without the skill vs run with the skill).
+
+Lusor moves a new skill from `skills-unverified/` into `skills/` after
+reviewing it and verifying it on a real phone with a passing
+`verification.json`. Changes to a skill in `skills/` are reviewed and verified
+the same way, because they change what Lusor's agent does. Signing the
+[Lusor Contributor License Agreement (v1.0)](../CLA.md) at
+[https://lusor.ai/cla](https://lusor.ai/cla) is required to merge or publish a
+contribution, and is optional for hiring evaluation under
+[`../challenges/README.md`](../challenges/README.md). Submissions are voluntary
+and do not guarantee a response, timeline, interview, job offer, or cash
+payment. See [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Credit bounty
 
@@ -174,9 +217,12 @@ Every pull request follows these rules:
 Copy this checklist into your pull request description and tick each line:
 
 ```markdown
-- [ ] The folder name matches the skill name (lower-case letters, digits and hyphens): `skills-unverified/<app>/` for a new skill, `skills/<app>/` for an update.
-- [ ] `SKILL.md` has valid YAML front matter: `name`, `description`, `keywords`, `platform`, and `app_package`, `bundle_id` or both.
-- [ ] `verification.json` records a passing run on a real phone, with no personal data, credentials or internal session ids.
+- [ ] Target app matches `TARGET-APPS.md` (Tier 1 missing app or Tier 2 stress evaluation; or, for a low-priority offline utility, links a real `phone-cli` bug fix pull request).
+- [ ] App Evaluation (`phone-cli`): ran 3 to 5 realistic multi-step tasks and recorded commands, pass/fail, step count and latency, app quirks, and any linked `lusor-ai/phone-cli` bug issue or fix pull request.
+- [ ] The folder name matches the skill name (lower-case letters, digits and hyphens): `skills-unverified/<app>/` for a new skill, `skills/<app>/` for a Tier 2 update.
+- [ ] `SKILL.md` has valid YAML front matter: `name`, `description`, `keywords`, `platform`, and `app_package`, `bundle_id` or both (plus optional sanitized `app-map.json` validated with `phone map sanitize` and `phone map validate <path> --strict`).
+- [ ] Redacted proof included (zero credentials, emails, phone numbers, or session IDs), clearly stating real phone vs emulator/simulator, device/OS/app version, and before-vs-after results.
+- [ ] `verification.json` records a passing run on a real phone (required for promotion or merge into verified `skills/`), with no personal data, credentials or internal session ids.
 - [ ] Any `references/*.md` files are flat, regular Markdown files: no subfolders, no symlinks.
 - [ ] The skill files have no em dashes, en dashes or double hyphens and no security or CAPTCHA bypasses, and they keep the ask-before-acting gates.
 - [ ] Every commit is signed off with `git commit -s` (DCO).

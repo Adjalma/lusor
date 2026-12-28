@@ -9,6 +9,78 @@ use std::process::{Command, ExitCode, ExitStatus};
 const CLI_NAME: &str = "device-cli";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+const VALUE_FLAGS: &[&str] = &[
+    "-d",
+    "--device",
+    "--platform",
+    "-p",
+    "--daemon-sock",
+    "--wda-url",
+    "--vphone-sock",
+    "--vphone-url",
+    "--x86sim-bin",
+    "--x86sim-url",
+    "--x86sim-sock",
+    "--session",
+    "--id",
+    "--lease",
+    "--wait-secs",
+    "--format",
+    "--agent",
+    "--amount",
+    "--app",
+    "--audio-device",
+    "--bearer-token-env",
+    "--bind",
+    "--bundle-prefix",
+    "--byok-model",
+    "--byok-url",
+    "--checkpoint",
+    "--client",
+    "--code-env",
+    "--derived-data",
+    "--desc",
+    "--dir",
+    "--duration-s",
+    "--fps",
+    "--from-title",
+    "--holder",
+    "--idle-secs",
+    "--index",
+    "--instance-id",
+    "--interval-ms",
+    "--log-path",
+    "--loop-threshold",
+    "--max-depth",
+    "--max-frames",
+    "--max-steps",
+    "--model",
+    "--ms",
+    "--ocr",
+    "--out",
+    "--port",
+    "--protocol",
+    "--read",
+    "--ref",
+    "--remote-port",
+    "--res",
+    "--resume",
+    "--scope",
+    "--seq",
+    "--som-out",
+    "--steps",
+    "--tab",
+    "--target",
+    "--team",
+    "--text",
+    "--timeout-s",
+    "--to",
+    "--token",
+    "--transcribe",
+    "--url",
+    "--wda-source",
+];
+
 const USAGE: &str = "\
 device-cli: unified zero-LLM-key CLI for Apple and Android devices (powered by phone-cli)
 
@@ -16,7 +88,8 @@ Usage:
   device-cli [global options] <command> [args]
 
 Form factors:
-  iPhone, iPad, Apple TV (tvOS), Apple Watch (watchOS), local vphone-cli 3.x guests,
+  iPhone, iPad, Apple TV (tvOS), Apple Watch (watchOS), Apple Vision Pro (visionOS),
+  local vphone-cli 3.x guests, out-of-process Linux x86sim simulators,
   Android phones and tablets, Android TV, Fire TV, Wear OS, simulators, emulators, and --cloud.
 
 Common commands:
@@ -59,8 +132,56 @@ struct BackendCommand {
     prefix_args: Vec<String>,
 }
 
+fn normalize_platform_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut passthrough = false;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if passthrough {
+            out.push(args[i].clone());
+            i += 1;
+            continue;
+        }
+        if arg == "--" {
+            passthrough = true;
+            out.push(args[i].clone());
+            i += 1;
+            continue;
+        }
+        if arg == "-p" {
+            out.push("--platform".to_string());
+            if let Some(val) = args.get(i + 1) {
+                out.push(val.clone());
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if let Some(val) = arg.strip_prefix("-p=") {
+            out.push(format!("--platform={val}"));
+            i += 1;
+            continue;
+        }
+        if VALUE_FLAGS.contains(&arg) {
+            out.push(args[i].clone());
+            if let Some(val) = args.get(i + 1) {
+                out.push(val.clone());
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        out.push(args[i].clone());
+        i += 1;
+    }
+    out
+}
+
 fn build_forwarded_args(args: &[String]) -> Vec<String> {
-    args.to_vec()
+    normalize_platform_args(args)
 }
 
 #[cfg(unix)]
@@ -134,7 +255,7 @@ fn resolve_backend(
     if let Some(program) = find_on_path("npx", path_env) {
         return Ok(BackendCommand {
             program,
-            prefix_args: vec!["--yes".to_string(), "phone-cli@0.5.0".to_string()],
+            prefix_args: vec!["--yes".to_string(), "phone-cli@0.6.1".to_string()],
         });
     }
 
@@ -267,6 +388,54 @@ mod tests {
     }
 
     #[test]
+    fn normalizes_short_platform_flag_before_forwarding() {
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["-p", "android", "devices"])),
+            to_strings(&["--platform", "android", "devices"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["-p=ios", "devices"])),
+            to_strings(&["--platform=ios", "devices"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["devices", "-p", "android"])),
+            to_strings(&["devices", "--platform", "android"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["devices", "--", "-p", "literal"])),
+            to_strings(&["devices", "--", "-p", "literal"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["-d", "-p", "devices"])),
+            to_strings(&["-d", "-p", "devices"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["tap", "--text", "-p"])),
+            to_strings(&["tap", "--text", "-p"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["tap", "--text", "-p=ios"])),
+            to_strings(&["tap", "--text", "-p=ios"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["tap", "--desc", "-p"])),
+            to_strings(&["tap", "--desc", "-p"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["tap", "--res", "-p"])),
+            to_strings(&["tap", "--res", "-p"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["skill", "install", "--target", "-p"])),
+            to_strings(&["skill", "install", "--target", "-p"])
+        );
+        assert_eq!(
+            build_forwarded_args(&to_strings(&["skill", "install", "--target", "-p=ios"])),
+            to_strings(&["skill", "install", "--target", "-p=ios"])
+        );
+    }
+
+    #[test]
     fn resolves_backend_in_priority_order() {
         let tmp = TempDir::new("device-cli-resolve");
         let custom = tmp.create_executable("custom-phone");
@@ -309,7 +478,7 @@ mod tests {
             by_npx,
             Ok(BackendCommand {
                 program: npx.clone(),
-                prefix_args: to_strings(&["--yes", "phone-cli@0.5.0"]),
+                prefix_args: to_strings(&["--yes", "phone-cli@0.6.1"]),
             })
         );
 

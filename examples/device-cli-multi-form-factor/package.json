@@ -1,0 +1,17 @@
+{
+  "name": "device-cli-multi-form-factor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-account, zero-dependency multi-form-factor starter kit for device-cli, tvos-cli, watchos-cli, wear-cli, blood-phone, and phone-cli App Maps.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "verify": "node scripts/verify-multi-device.mjs",
+    "verify:map": "npx -y phone-cli@0.6.0 map validate --strict sample-app-map.json && npx -y phone-cli@0.6.0 map show sample-app-map.json --format mermaid",
+    "typecheck": "node --check scripts/verify-multi-device.mjs"
+  },
+  "dependencies": {}
+}

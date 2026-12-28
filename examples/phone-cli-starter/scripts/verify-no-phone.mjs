@@ -4,22 +4,23 @@
  *
  * Checks:
  * 1. `skill show` returns the built-in phone skill markdown.
- * 2. `mcp` responds to JSON-RPC 2.0 `initialize` and `tools/list` with all 11 tools.
+ * 2. `mcp` responds to JSON-RPC 2.0 `initialize`, `notifications/initialized`, and `tools/list` with all 15 listed tools (16 total names with the `phone_cdp` alias).
  * 3. `doctor --json` returns valid structured readiness JSON even with no phone attached.
  *
- * Override the CLI command with PHONE_CLI_CMD (default: "npx -y phone-cli@0.1.0").
+ * Override the CLI command with PHONE_CLI_CMD (default: "npx -y phone-cli@0.6.0").
  */
 
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-const DEFAULT_CLI_ARGV = ["npx", "-y", "phone-cli@0.1.0"];
+const DEFAULT_CLI_ARGV = ["npx", "-y", "phone-cli@0.6.0"];
 const DEFAULT_TIMEOUT_MS = 60_000;
 
 export const EXPECTED_MCP_TOOLS = [
   "phone_devices",
   "phone_doctor",
   "phone_snapshot",
+  "phone_read",
   "phone_tap",
   "phone_type",
   "phone_swipe",
@@ -27,7 +28,10 @@ export const EXPECTED_MCP_TOOLS = [
   "phone_press",
   "phone_open",
   "phone_screenshot",
-  "phone_cdp",
+  "phone_browser",
+  "phone_map_show",
+  "phone_map_route",
+  "phone_map_validate",
 ];
 
 /**
@@ -109,7 +113,7 @@ export function runCommand(argv, options = {}) {
 }
 
 /**
- * Verifies `skill show`, `mcp` (11 tools), and `doctor --json` with no connected phone.
+ * Verifies `skill show`, `mcp` (15 listed tools), and `doctor --json` with no connected phone.
  * @param {string[]} [cliArgv]
  */
 export async function verifyNoPhone(cliArgv = resolveCliArgv()) {
@@ -132,7 +136,7 @@ export async function verifyNoPhone(cliArgv = resolveCliArgv()) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "phone-cli-starter", version: "0.1.0" },
+        clientInfo: { name: "phone-cli-starter", version: "0.6.0" },
       },
     }),
     JSON.stringify({
@@ -171,7 +175,8 @@ export async function verifyNoPhone(cliArgv = resolveCliArgv()) {
 
   const toolNames = tools.map((tool) => tool.name);
   const missingTools = EXPECTED_MCP_TOOLS.filter((name) => !toolNames.includes(name));
-  if (toolNames.length !== EXPECTED_MCP_TOOLS.length || missingTools.length > 0) {
+  const unexpectedTools = toolNames.filter((name) => !EXPECTED_MCP_TOOLS.includes(name));
+  if (toolNames.length !== EXPECTED_MCP_TOOLS.length || missingTools.length > 0 || unexpectedTools.length > 0) {
     throw new Error(
       `Expected ${EXPECTED_MCP_TOOLS.length} MCP tools (${EXPECTED_MCP_TOOLS.join(", ")}), got ${toolNames.length} (${toolNames.join(", ")})`,
     );

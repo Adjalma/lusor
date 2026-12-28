@@ -4,11 +4,36 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.12 (2026-12-28)
+
+### Added
+
+- **Target apps list and App Evaluation guides (`TARGET-APPS.md`, `challenges/`, `skills/`, `skills-unverified/`).** Added `TARGET-APPS.md` with Tier 1 missing apps and Tier 2 stress-evaluation targets, and updated the challenge and skill guides to the three-part App Evaluation, Skill, and Proof bar.
+- **Community health and contributor guides (`CODE_OF_CONDUCT.md`, `CONTRIBUTORS.md`, `AGENTS.md`, `CLAUDE.md`, `.github/pull_request_template.md`, `CONTRIBUTING.md`).** Added the Contributor Covenant Code of Conduct, pull request template, contributor recognition list, agent contributor guides, and updated contributing instructions covering per-contributor `Co-authored-by:` commit credit and AI-assisted pull request disclosure.
+- **Opt-in local latency tracing, persistent Android engine driver, resident daemon, and Android screen-read elision (`packages/local`, `apps/agent-service`, `apps/android-engine`).** Added `--trace <file>` (`LUSOR_BENCH_TRACE`) metadata-only JSONL tracing, opt-in `AndroidEngineDriver` (`LUSOR_ANDROID_ENGINE=1`) over `LocalMain --serve --stdio`, resident local-socket and stdio daemon mode in `apps/android-engine`, and Android JSON screen-read elision. [#155](https://github.com/lusor-ai/lusor/pull/155) by [@leonhelfinger](https://github.com/leonhelfinger).
+- **Multi-form-factor and `phone-cli` starter examples (`examples/`).** Added `examples/device-cli-multi-form-factor` and updated `examples/phone-cli-starter`.
+- **Community app skill (`skills-unverified/`).** Added Simple Time Tracker for Android ([#156](https://github.com/lusor-ai/lusor/pull/156) by [@justhamzashahid](https://github.com/justhamzashahid)).
+
+### Changed
+
+- **MIT license for `apps/android-engine` and `apps/android-app` (`apps/android-engine`, `apps/android-app`, `NOTICE`, `README.md`, `README.ko.md`).** Re-licensed both standalone Android folders from `AGPL-3.0-only` to `MIT` so all Lusor-authored directories under the repository ship under MIT, while keeping `BSD-3-Clause` on upstream `apps/ios-wda`, and simplified `apps/android-engine` input injection to fast direct gestures and typing.
+- **Local Android typing, settle, and screen-guard latency (`packages/local`, `apps/agent-service`, `apps/android-engine`).** Pasted long non-secret ASCII strings (`>= 24` characters) through the clipboard with a 10-second `input text` timeout cap, tightened plain keystroke delays in `InputInjector`, reused fresh send-gate UI trees for up to 10 seconds before non-send taps, reused single slow captures during Android adaptive settle, and reused known foreground app metadata in the local foreign-app guard. [#155](https://github.com/lusor-ai/lusor/pull/155) by [@leonhelfinger](https://github.com/leonhelfinger).
+
+### Security
+
+- **POSIX shell denylist hardening (`apps/shared-adb-lib`).** Hardened `parse_chain` and `validate_command` to enforce POSIX single-quote and double-quote escape rules, reject newlines, carriage returns, NUL bytes, unclosed quotes, and unquoted or double-quoted shell expansions (`$(...)`, backticks, `${...}`, `$[...]`), expand blocked shell commands, and unwrap prefix wrappers (`env`, `command`, `builtin`, `nohup`, `time`, `nice`, `timeout`) with path and `--user` normalization. Reported by [@pruthvikx](https://github.com/pruthvikx).
+
+### Fixed
+
+- **Local `awaiting_human` parked run payload (`apps/agent-service`).** Reported `status: "awaiting_human"` with `question` and optional `options` when a local run parks for human input, and skipped session-channel relay retries when no channel is attached. [#103](https://github.com/lusor-ai/lusor/pull/103) by [@WTFitsmemyself](https://github.com/WTFitsmemyself).
+- **Covered unnamed toolbar overflow twin in Android paint order (`packages/local`).** Hid covered unnamed toolbar overflow twins in `paintedUnder` so obscured duplicate overflow buttons do not intercept taps. [#154](https://github.com/lusor-ai/lusor/pull/154) by [@kaustumbh7](https://github.com/kaustumbh7).
+- **Android shell exception details in Rust `lusor-drivers` (`crates/lusor-drivers`).** Preserved the exception reason below Android's `Exception occurred while executing` header in `adb.rs` to match `@lusor/local`. [#158](https://github.com/lusor-ai/lusor/pull/158) by [@juanjosezap](https://github.com/juanjosezap).
+
 ## 0.7.11 (2026-12-28)
 
 ### Added
 
-- **Standalone Pi extensions (`pi-phone-cli`, `pi-blood-phone`) and README/pricing docs updates (`README.md`, `README.ko.md`, `docs/`).** Replaced the README demo GIF with a static SnapMotion header linked to the product video, switched the README badge row to reliable `badgen.net` badges, and updated Cloud iPhone pricing documentation in English and Korean to $80/month or $65/month billed annually ($780/year).
+- **README and pricing docs updates (`README.md`, `README.ko.md`, `docs/`).** Replaced the README demo GIF with a static SnapMotion header linked to the product video, switched the README badge row to reliable `badgen.net` badges, and updated Cloud iPhone pricing documentation in English and Korean to $80/month or $65/month billed annually ($780/year).
 - **Local `phone_*` action events (`packages/local`, `apps/agent-service`).** Emitted `phone_*` action events for direct and intercepted code interact turns.
 - **Community app skills (`skills-unverified/`).** Added community-contributed skills for Google Calculator ([#116](https://github.com/lusor-ai/lusor/pull/116) by [@dhrumilrana25](https://github.com/dhrumilrana25)), Fossify Calculator ([#122](https://github.com/lusor-ai/lusor/pull/122) by [@jikeokwu](https://github.com/jikeokwu)), BookMyShow ([#123](https://github.com/lusor-ai/lusor/pull/123) by [@Krishduttm](https://github.com/Krishduttm)), Google Contacts ([#125](https://github.com/lusor-ai/lusor/pull/125) by [@S-Sahanii0](https://github.com/S-Sahanii0)), Fossify Paint ([#128](https://github.com/lusor-ai/lusor/pull/128) by [@HaseebUllahButt](https://github.com/HaseebUllahButt)), Apple Files ([#130](https://github.com/lusor-ai/lusor/pull/130) by [@kapunakap](https://github.com/kapunakap)), Google Photos ([#133](https://github.com/lusor-ai/lusor/pull/133) by [@Dialo-clouds](https://github.com/Dialo-clouds)), Notion ([#134](https://github.com/lusor-ai/lusor/pull/134) by [@SpandanM110](https://github.com/SpandanM110)), Traveloka ([#135](https://github.com/lusor-ai/lusor/pull/135) by [@Yuda-witanto](https://github.com/Yuda-witanto)), AbhiBus ([#136](https://github.com/lusor-ai/lusor/pull/136) by [@raj921](https://github.com/raj921)), Quran for Android ([#138](https://github.com/lusor-ai/lusor/pull/138) by [@ahmed-shorbagy](https://github.com/ahmed-shorbagy)), and Apple Health ([#144](https://github.com/lusor-ai/lusor/pull/144) by [@rohangandotra18](https://github.com/rohangandotra18)).
 
@@ -21,11 +46,12 @@ with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sd
 - **WHATWG SSE line framing in Python SDK (`packages/sdk-python`).** Split SSE streams strictly on CR, LF, and CRLF boundaries so Unicode line separators inside event data are preserved. [#148](https://github.com/lusor-ai/lusor/pull/148) by [@kostis500](https://github.com/kostis500).
 - **Raycast `phone_*` tool step labels (`integrations/raycast/`).** Labeled `phone_*` tool steps cleanly in Raycast task formatting. [#149](https://github.com/lusor-ai/lusor/pull/149) by [@kostis500](https://github.com/kostis500).
 - **Rust CLI `browser` Android recovery hints (`crates/lusor-cli`).** Surfaced actionable `adb` recovery steps in `lusor browser` when a device is offline, unauthorized, or missing USB permissions. [#150](https://github.com/lusor-ai/lusor/pull/150) by [@kostis500](https://github.com/kostis500).
-- **Android `no permissions` state in Roam, Rex, and Herdr (`integrations/roam/`, `integrations/rex/`, `integrations/herdr/`).** Parsed `adb`'s `no permissions` device state consistently across Roam, Rex, and Herdr integrations. [#132](https://github.com/lusor-ai/lusor/pull/132) by [@rockaneroll](https://github.com/rockaneroll).
+- **Android `no permissions` state in Roam, Rex, and Herdr (`packages/pi/roam/`, `integrations/rex/`, `integrations/herdr/`).** Parsed `adb`'s `no permissions` device state consistently across Roam, Rex, and Herdr integrations. [#132](https://github.com/lusor-ai/lusor/pull/132) by [@rockaneroll](https://github.com/rockaneroll).
 - **Covered Android leaf `Button` slot collision (`packages/format`, `packages/local`).** Hid covered Android leaf `Button` elements on exact slot collisions so tapping a visible control does not activate an obscured button behind it. [#131](https://github.com/lusor-ai/lusor/pull/131) by [@kapunakap](https://github.com/kapunakap).
 - **Android `uiautomator` not-idle error reporting (`packages/local`).** Reported when an Android screen did not go idle in `AdbDriver.dumpXml` instead of a generic aborted error. [#127](https://github.com/lusor-ai/lusor/pull/127) by [@Krishduttm](https://github.com/Krishduttm).
 - **Scrape number grounding, short-number rows, and Indian digit grouping (`packages/local`).** Compared numeric scrape fields by value rather than text ([#120](https://github.com/lusor-ai/lusor/pull/120) by [@Krishduttm](https://github.com/Krishduttm)), preserved short numbers at the start of a row ([#121](https://github.com/lusor-ai/lusor/pull/121) by [@Krishduttm](https://github.com/Krishduttm)), and parsed Indian digit grouping such as `1,29,999` as a single number ([#126](https://github.com/lusor-ai/lusor/pull/126) by [@Krishduttm](https://github.com/Krishduttm)).
 - **Local BYOK error copy and bounded send-check reasoning (`packages/local`, `apps/agent-service`).** Showed local BYOK provider error copy on HTTP 401/402/429 responses and bounded reasoning in the local send check.
+- **Live-screen stream recovery (`apps/agent-service`).** Rechecked the screen stream after a transient `no_stream` response before stopping or downgrading.
 
 ## 0.7.10 (2026-12-26)
 

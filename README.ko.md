@@ -586,7 +586,7 @@ bash bench/run.sh
 
 ## 라이선스
 
-저장소 루트, `packages/cli`, `packages/local`, `apps/agent-service`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `crates/*`, `experimental/lusor-blood`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, `docs`는 MIT License로 배포됩니다 ([LICENSE](LICENSE) 참고). `apps/ios-wda`는 WebDriverAgent의 포크로 [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE)의 BSD 3-Clause License가 적용됩니다. 서드파티 코드를 포함한 저장소 내 모든 라이선스는 [NOTICE](NOTICE)에 정리되어 있습니다.
+저장소 루트, `packages/cli`, `packages/local`, `apps/agent-service`, `apps/android-engine`, `apps/android-app`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `crates/*`, `experimental/lusor-blood`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, `docs`는 MIT License로 배포됩니다 ([LICENSE](LICENSE) 참고). `apps/ios-wda`는 WebDriverAgent의 포크로 [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE)의 BSD 3-Clause License가 적용됩니다. 서드파티 코드를 포함한 저장소 내 모든 라이선스는 [NOTICE](NOTICE)에 정리되어 있습니다.
 
 ---
 

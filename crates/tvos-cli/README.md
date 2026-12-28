@@ -2,7 +2,7 @@
 
 Zero-LLM-key CLI for controlling Apple TV (tvOS) devices, simulators, and local virtual Apple TV guests.
 
-`tvos-cli` wraps [`phone-cli`](https://github.com/lusor-ai/phone-cli) with Apple platform defaults (`--platform ios`) and tvOS remote-control commands. Local runs require no account and no model API key, and work across Wi-Fi, Tailscale, USB, isolated WDA tunnels (`--wda-url`), Xcode simulators, and local `vphone-cli` 3.x virtual guests (`--vphone-sock`, requires `phone-cli 0.6.0+`).
+`tvos-cli` wraps [`phone-cli`](https://github.com/lusor-ai/phone-cli) with Apple platform defaults (`--platform ios`) and tvOS remote-control commands. Local runs require no account and no model API key, and work across Wi-Fi, Tailscale, USB, isolated WDA tunnels (`--wda-url`), Xcode simulators, and local `vphone-cli` 3.x virtual guests (`--vphone-sock`).
 
 Independent open-source tool, not affiliated with Apple or Google.
 
@@ -39,7 +39,7 @@ Backend resolution order:
 1. `PHONE_CLI_BIN` environment variable, if set
 2. `phone` on `PATH`
 3. `phone-cli` on `PATH`
-4. `npx --yes phone-cli@0.5.0` fallback when `npx` is on `PATH`
+4. `npx --yes phone-cli@0.6.1` fallback when `npx` is on `PATH`
 
 ## Source and docs
 

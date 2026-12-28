@@ -52,7 +52,7 @@ The JSON smoke report includes the device serial, model, and visible screen labe
 
 ## Supported commands
 
-`com.lusor.agent.LocalMain` accepts one-shot CLI arguments or newline-delimited JSON on stdin (`serve-stdin`). CLI commands enforce strict argument counts; passing unexpected extra or missing arguments exits with status 2 without running any input or capture action.
+`com.lusor.agent.LocalMain` accepts one-shot CLI arguments, legacy newline-delimited JSON on stdin (`serve-stdin`), or resident daemon mode (`serve` / `--serve`). CLI commands enforce strict argument counts; passing unexpected extra or missing arguments exits with status 2 without running any input or capture action.
 
 | Command | Arguments | What it does |
 | --- | --- | --- |
@@ -69,6 +69,64 @@ The JSON smoke report includes the device serial, model, and visible screen labe
 | `type` | `text` | Types text into the focused field (max `4096` characters) |
 | `clear` | none | Clears text in the focused field |
 | `serve-stdin` | none | Reads one JSON request per line (`{"op": "..."}`, max `65536` characters per line) and writes one JSON reply per line until EOF or `{"op": "quit"}` |
+| `serve`, `--serve` | `[--socket <name>\|--stdio] [--idle-secs <N>] [--client-timeout-ms <N>]` | Runs a warm resident daemon over an Android abstract Unix socket (`LocalServerSocket`, default `lusor-local-engine`) or stdio NDJSON (`--stdio`) |
+
+### Resident daemon mode (`serve` / `--serve`)
+
+Resident mode keeps `UiAutomation` and `UiCapture` warm across requests in a single `app_process` instance, avoiding cold JVM startup on every action.
+
+Start on a device and forward the abstract socket over ADB (Wi-Fi ADB, USB ADB, or Android Emulator):
+
+```bash
+DEVICE=emulator-5554
+adb -s "$DEVICE" push out/classes.dex /data/local/tmp/lusor-android-engine.dex
+adb -s "$DEVICE" shell "CLASSPATH=/data/local/tmp/lusor-android-engine.dex /system/bin/app_process /system/bin com.lusor.agent.LocalMain --serve --socket lusor-local-engine --idle-secs 300"
+adb -s "$DEVICE" forward tcp:27183 localabstract:lusor-local-engine
+```
+
+Flags:
+
+- `--socket <name>`: Abstract Unix socket name matching `[A-Za-z0-9._-]{1,64}` (default `lusor-local-engine`). Cannot be combined with `--stdio`. Connections are restricted to peers with the same UID (such as `shell` through `adb forward`) or `root`.
+- `--stdio`: Serves the same NDJSON protocol on stdin and stdout instead of opening a local socket.
+- `--idle-secs <N>`: Automatic idle shutdown timeout in seconds (`0` to `86400`, default `300`). Set `0` to stay alive until `shutdown`. Applies to `--socket` mode.
+- `--client-timeout-ms <N>`: Per-client socket read timeout in milliseconds (`100` to `300000`, default `15000`).
+
+When `--socket` mode finishes binding, it writes one ready line to stdout:
+
+```json
+{"ok":true,"event":"ready","mode":"daemon","transport":"local-socket","socket":"lusor-local-engine","pid":12345,"uid":2000,"idle_secs":300,"client_timeout_ms":15000,"protocol_version":1,"warm":true}
+```
+
+#### Daemon NDJSON protocol
+
+Each line is a strict JSON object (at most `65536` characters) with optional `id` (string or exact integer), required `op`, and optional `args` object. Successful replies include `ok: true`, `op`, a monotonic `seq` screen revision counter (incremented on `state`/`snapshot`/`capture` reads and on screen-mutating actions), and `data`. Error replies return `ok: false` and `error` without echoing malformed input or typed text.
+
+```json
+{"id": "1", "op": "ping"}
+{"id": "2", "op": "version"}
+{"id": "3", "op": "snapshot", "args": {"ime_window": true}}
+{"id": "4", "op": "tap", "args": {"x": 540, "y": 1200}}
+{"id": "5", "op": "longTap", "args": {"x": 540, "y": 1200, "duration_ms": 600}}
+{"id": "6", "op": "type", "args": {"text": "hello", "clear": false}}
+{"id": "7", "op": "swipe", "args": {"x1": 540, "y1": 1800, "x2": 540, "y2": 500, "duration_ms": 300}}
+{"id": "8", "op": "swipe_catch", "args": {"x1": 540, "y1": 1800, "x2": 540, "y2": 500}}
+{"id": "9", "op": "held_drag", "args": {"x1": 540, "y1": 1800, "x2": 540, "y2": 500, "hold_ms": 200}}
+{"id": "10", "op": "press", "args": {"key": "back"}}
+{"id": "11", "op": "open", "args": {"package": "com.android.settings"}}
+{"id": "12", "op": "open", "args": {"url": "https://example.com"}}
+{"id": "13", "op": "screenshot", "args": {"format": "png"}}
+{"id": "14", "op": "shutdown"}
+```
+
+Supported daemon ops: `ping`, `version`, `display`, `clock`, `state` (aliases: `snapshot`, `capture`), `tap`, `longTap` (`long_tap`, `long-tap`), `swipe`, `swipe_catch` (`swipe-catch`), `held_drag` (`held-drag`), `press` (`key`), `type`, `clear`, `open` (`package`/`app`, optional `activity`, `url`/`uri`, or `target`), `screenshot` (`format`: `png`, `jpeg`, or `rgb24`; optional `quality` and `max_width`), and `shutdown` (`quit`, `exit`).
+
+### JVM protocol tests
+
+Run the host JVM protocol, flag validation, timeout, and idle shutdown checks:
+
+```bash
+bash run-jvm-tests.sh
+```
 
 ### `serve-stdin` JSON protocol
 
@@ -95,4 +153,4 @@ Parameter bounds and reply details:
 
 ## License
 
-GNU Affero General Public License v3.0 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
+MIT License. See [LICENSE](LICENSE).

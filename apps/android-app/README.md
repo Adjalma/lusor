@@ -108,4 +108,4 @@ All JSON endpoints enforce strict JSON parsing (rejecting raw CR/LF, duplicate k
 
 ## License
 
-GNU Affero General Public License v3.0 only (`AGPL-3.0-only`). See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) (also packaged inside built APKs at `assets/THIRD_PARTY_NOTICES.txt`).
+MIT License. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) (also packaged inside built APKs at `assets/THIRD_PARTY_NOTICES.txt`).

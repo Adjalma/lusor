@@ -37,9 +37,9 @@ device-cli mcp
 1. `PHONE_CLI_BIN` environment variable, if set
 2. `phone` on `PATH`
 3. `phone-cli` on `PATH`
-4. `npx --yes phone-cli@0.5.0` fallback when `npx` is on `PATH`
+4. `npx --yes phone-cli@0.6.1` fallback when `npx` is on `PATH`
 
-All arguments are forwarded as-is across all platforms and form factors, preserving stdout, stderr, stdin, and the exit code.
+All commands and flags are forwarded across all platforms and form factors (normalizing `-p` to `--platform`), preserving stdout, stderr, stdin, and the exit code.
 
 ## Source and docs
 

@@ -39,7 +39,7 @@ Backend resolution order:
 1. `PHONE_CLI_BIN` environment variable, if set
 2. `phone` on `PATH`
 3. `phone-cli` on `PATH`
-4. `npx --yes phone-cli@0.5.0` fallback when `npx` is on `PATH`
+4. `npx --yes phone-cli@0.6.1` fallback when `npx` is on `PATH`
 
 ## Source and docs
 

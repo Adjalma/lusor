@@ -14,7 +14,7 @@
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-const DEFAULT_CLI_ARGV = ["npx", "-y", "phone-cli@0.1.0"];
+const DEFAULT_CLI_ARGV = ["npx", "-y", "phone-cli@0.6.0"];
 const DEFAULT_TIMEOUT_MS = 60_000;
 
 /**
