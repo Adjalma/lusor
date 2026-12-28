@@ -54,7 +54,7 @@ function hasDriverAttention(value: unknown): boolean {
   return value !== null && value !== undefined && value !== false && value !== "";
 }
 
-function isIosVisualFallbackBlockedByDetails(details: DeviceDetails | null): boolean {
+export function isIosVisualFallbackBlockedByDetails(details: DeviceDetails | null): boolean {
   if (!details) return false;
   if (
     deviceLockStateFromDetails(details) === "locked"
@@ -86,12 +86,32 @@ export interface IosReadTreeFrameContext {
   seedAtRead: (shot: JevImage | null) => void;
 }
 
+export interface IosReadError {
+  error: string;
+  status?: number;
+  code?: string;
+}
+
+export class IosTreeReadError extends Error {
+  readonly status?: number;
+  readonly code?: string;
+  constructor(message: string, status?: number, code?: string) {
+    super(message);
+    this.name = "IosTreeReadError";
+    if (status !== undefined) this.status = status;
+    if (code !== undefined) this.code = code;
+  }
+}
+
 export interface IosReadHold {
   hasReusableHold: () => boolean;
   read: (
     signal: AbortSignal | undefined,
-    captureFresh: () => Promise<{ ok: true; tree: string; read: ChainRead } | { ok: false; error: string }>,
-  ) => Promise<ChainRead | { error: string }>;
+    captureFresh: () => Promise<
+      | { ok: true; tree: string; read: ChainRead }
+      | { ok: false; error: string; status?: number; code?: string }
+    >,
+  ) => Promise<ChainRead | IosReadError>;
   withReadTreeFrame: <T>(
     run: (ctx: IosReadTreeFrameContext) => Promise<T>,
     opts?: { deferAtRead?: boolean; parallelFresh?: boolean },
@@ -250,7 +270,9 @@ export function createIosReadHold(deps: {
       const parallelWork = runParallel && parallelSignal
         ? deps.captureParallelFresh!(parallelSignal, seq).catch(() => null)
         : null;
-      let st: { ok: true; tree: string; read: ChainRead } | { ok: false; error: string };
+      let st:
+        | { ok: true; tree: string; read: ChainRead }
+        | { ok: false; error: string; status?: number; code?: string };
       try {
         st = await captureFresh();
       } catch (err) {
@@ -261,7 +283,14 @@ export function createIosReadHold(deps: {
       if (!st.ok || signal?.aborted) {
         parallelController?.abort();
         void parallelWork?.catch(() => null);
-        return !st.ok ? { error: st.error } : { error: "aborted" };
+        if (!st.ok) {
+          return {
+            error: st.error,
+            ...(st.status !== undefined ? { status: st.status } : {}),
+            ...(st.code !== undefined ? { code: st.code } : {}),
+          };
+        }
+        return { error: "aborted" };
       }
       const doneAt = now();
       if (parallelWork) {
@@ -1012,8 +1041,10 @@ export function registerIos(mobile: MobileSession): void {
           };
         }
         if (raw && !afterAction) {
-          const r = mobile.iosMap ? await mobile.iosMap.read(signal) : { error: "this phone has no tree read" };
-          if ("error" in r) throw new Error(r.error);
+          const r: ChainRead | IosReadError = mobile.iosMap
+            ? await mobile.iosMap.read(signal)
+            : { error: "this phone has no tree read" };
+          if ("error" in r) throw new IosTreeReadError(r.error, r.status, r.code);
           const pair = mobile.iosMap!.pairSnapshot();
           const areas = pair ? mobile.iosMap!.areas() : undefined;
           return {
@@ -1487,7 +1518,16 @@ export function registerIos(mobile: MobileSession): void {
       read: (signal) => iosReadHold.read(signal, async () => {
         const st = await captureIosUiState(signal, false, false, true, false);
         iosPairFull = st.ok && st.complete ? { tree: iosLastTree, snapshot: st.complete } : null;
-        if (!st.ok) return { ok: false, error: st.text };
+        if (!st.ok) {
+          const status = typeof st.details.status === "number" ? st.details.status : undefined;
+          const code = typeof st.details.code === "string" ? st.details.code : undefined;
+          return {
+            ok: false,
+            error: st.text,
+            ...(status !== undefined ? { status } : {}),
+            ...(code !== undefined ? { code } : {}),
+          };
+        }
         const read: ChainRead = { tree: st.tree ?? "", elements: [], summary: st.text, ...(iosBoundsRead ? { size: iosScreenBounds } : {}) };
         return { ok: true, tree: iosLastTree, read };
       }),

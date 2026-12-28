@@ -118,7 +118,7 @@ import { registerUtilityTools } from "./utility-tools.js";
 import { registerHumanTools } from "./human.js";
 import { registerDone } from "./completion.js";
 import { registerAndroid } from "./android.js";
-import { registerIos, type IosReadHold } from "./ios.js";
+import { registerIos, type IosReadError, type IosReadHold } from "./ios.js";
 import { registerImageCheck } from "./image-check.js";
 import { registerVideoWatch } from "./video-watch.js";
 import { registerPersistence } from "./persistence.js";
@@ -2237,7 +2237,7 @@ async function createSession(
     return width > 0 && height > 0 ? { width, height } : undefined;
   }
 
-  let iosMap: IosMap | null = null;
+  let iosMap: (Omit<IosMap, "read"> & { read: (signal: AbortSignal | undefined) => Promise<ChainRead | IosReadError> }) | null = null;
   let iosReadHold: IosReadHold | null = null;
 
   const {

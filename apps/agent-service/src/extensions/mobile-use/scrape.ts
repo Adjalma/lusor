@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { db, dbConfigured } from "../../db.js";
 import type { JudgeImage, JudgeUsageSink } from "@lusor/local/judge";
 import { findKey, iosEdgeBack, iosSheetDismiss } from "@lusor/local/ios-rows";
@@ -42,6 +43,9 @@ import { capEventData } from "./events.js";
 import { scrapeRunners } from "./registry.js";
 import {
   captureParallelIosFrame,
+  IosTreeReadError,
+  isIosAxTimeoutFallbackError,
+  isIosVisualFallbackBlockedByDetails,
   type IosCapturedFrame,
   type IosReadTreeFrameContext,
   type IosReusedFrame,
@@ -105,6 +109,8 @@ export function createScrape(mobile: MobileSession) {
     screenshotsBlocked, egressDeep, egressText, knownApp, extract, screenshotExposureError,
     stopSignal, interactTurn,
   } = mobile;
+
+  const crawlPageContext = new AsyncLocalStorage<boolean>();
 
   async function clipboardText(signal?: AbortSignal): Promise<string> {
     const clip = await readClipboard({ driver, platform: config.platform, signal });
@@ -505,7 +511,7 @@ export function createScrape(mobile: MobileSession) {
     const treeShots = new WeakSet<JevImage>();
     const readsTree = async () => !!readOpts.tree && readPolicy.modeFor(readOpts.tree.app || undefined) !== "screen" &&
       (await readPolicy.treeMode(signal)) !== "screen";
-    const readTree = async (fresh: boolean | "verified" | { after: number }): Promise<ScrapeScreen> => {
+    const readTree = async (fresh: boolean | "verified" | { after: number }, opts: { noBanner?: true } = {}): Promise<ScrapeScreen> => {
       const calledAt = Date.now();
       const sig = signal ?? AbortSignal.timeout(30_000);
       const blocked = () => new Error("screenshots are briefly unavailable while a secure entry is being requested");
@@ -546,7 +552,80 @@ export function createScrape(mobile: MobileSession) {
           parallelController?.abort();
           void parallelWork?.catch(() => null);
           if (e instanceof InteractStoppedError) throw e;
-          throw new Error(`the screen could not be read: ${egressText(e instanceof Error ? e.message : String(e)) ?? "the tree read failed"}`);
+          const rawError = e instanceof Error ? e.message : String(e);
+          const errorStatus = e instanceof IosTreeReadError ? e.status : undefined;
+          const errorCode = e instanceof IosTreeReadError ? e.code : undefined;
+          const originalError = new Error(`the screen could not be read: ${egressText(rawError) ?? "the tree read failed"}`);
+          const canVisualFallback =
+            !crawlSpec
+            && videoCrawl === null
+            && !crawlPageContext.getStore()
+            && config.platform === "ios"
+            && readPolicy.base !== "tree"
+            && reader !== null
+            && !sig.aborted
+            && !screenshotsBlocked()
+            && !mobile.phoneOffline
+            && !mobile.streamStop
+            && !mobile.picturesGone
+            && isIosAxTimeoutFallbackError(rawError, errorStatus, errorCode);
+          if (!canVisualFallback) throw originalError;
+          const budget = AbortSignal.timeout(2_000);
+          const details = await driver
+            .deviceDetails(AbortSignal.any([sig, budget]))
+            .catch((err: unknown) => {
+              if (sig.aborted) throw err;
+              return null;
+            });
+          if (
+            sig.aborted
+            || screenshotsBlocked()
+            || mobile.phoneOffline
+            || mobile.streamStop
+            || mobile.picturesGone
+            || isIosVisualFallbackBlockedByDetails(details)
+          ) {
+            throw originalError;
+          }
+          let view: ScreenView;
+          try {
+            treeRead = null;
+            view = await reader.read(sig, fresh, {
+              ...(readOpts.ocrOnly ? { ocrOnly: true } : {}),
+              ...(readOpts.noSettle ? {} : { settle: true }),
+              ...opts,
+            });
+          } catch (fallbackError) {
+            if (sig.aborted) throw fallbackError;
+            console.info(
+              `[screen] ${JSON.stringify({
+                session_id: config.session_id,
+                read: "ios_ax_timeout_fallback_failed",
+                source: "scrape",
+                error: egress.project(fallbackError instanceof Error ? fallbackError.message : "error").slice(0, 120),
+              })}`,
+            );
+            throw originalError;
+          }
+          if (
+            sig.aborted
+            || screenshotsBlocked()
+            || mobile.phoneOffline
+            || mobile.streamStop
+            || mobile.picturesGone
+          ) {
+            throw originalError;
+          }
+          mobile.noteAnalyticsSignal?.({ kind: "visual_fallback", fallback: "ios_ax_timeout" });
+          console.info(
+            `[screen] ${JSON.stringify({
+              session_id: config.session_id,
+              read: "ios_ax_timeout_fallback",
+              source: "scrape",
+              elements: view.els.length,
+            })}`,
+          );
+          return asScrapeScreen(view);
         }
         const readScreen = readResult.screen;
         const tree = readScreen.pairSnapshot?.tree ?? readScreen.tree ?? readScreen.text;
@@ -633,7 +712,7 @@ export function createScrape(mobile: MobileSession) {
       return iosHold ? iosHold.withReadTreeFrame(runRead) : runRead();
     };
     const screenRead = async (fresh: boolean | "verified" | { after: number }, opts: { noBanner?: true } = {}): Promise<ScrapeScreen> => {
-      if (await readsTree()) return phase("read_ms", () => readTree(fresh));
+      if (await readsTree()) return phase("read_ms", () => readTree(fresh, opts));
       treeRead = null;
       if (!reader) throw new Error(mobile.NO_SCREEN_READER);
       return asScrapeScreen(await phase("read_ms", () => reader.read(signal ?? AbortSignal.timeout(30_000), fresh,
@@ -1018,14 +1097,16 @@ export function createScrape(mobile: MobileSession) {
   let turnRead: ReturnType<typeof turnEnding> | undefined;
 
   async function openedPage(g: ScrapeIo, name: string, signal: AbortSignal | undefined, reached?: (screen: ScrapeScreen) => void) {
-    const passcodeMayRiseAfterOpen = g.platform === "ios";
-    const screen = await g.read(passcodeMayRiseAfterOpen);
-    reached?.(screen);
-    const heading = pageHeading(screen, g.platform);
-    const title = screen.title.trim() || heading?.label.trim() || name;
-    const page = await readPage(screen, g, SCRAPE_MAX_SCREENS, { step: 0, segment: name, picture: null, skipSearchCheck: true, ...(signal ? { signal } : {}) });
-    const markdown = pageMarkdown(title, page.stops, g.platform, heading);
-    return { markdown, lines: markdown.split("\n").slice(title ? 1 : 0), title, stops: page.stops.length, reachedEnd: page.reachedEnd };
+    return crawlPageContext.run(true, async () => {
+      const passcodeMayRiseAfterOpen = g.platform === "ios";
+      const screen = await g.read(passcodeMayRiseAfterOpen);
+      reached?.(screen);
+      const heading = pageHeading(screen, g.platform);
+      const title = screen.title.trim() || heading?.label.trim() || name;
+      const page = await readPage(screen, g, SCRAPE_MAX_SCREENS, { step: 0, segment: name, picture: null, skipSearchCheck: true, ...(signal ? { signal } : {}) });
+      const markdown = pageMarkdown(title, page.stops, g.platform, heading);
+      return { markdown, lines: markdown.split("\n").slice(title ? 1 : 0), title, stops: page.stops.length, reachedEnd: page.reachedEnd };
+    });
   }
 
   async function crawlRun(spec: CrawlSpec, io: ScrapeIo, look: ScreenApp, attempt: string, signal?: AbortSignal) {

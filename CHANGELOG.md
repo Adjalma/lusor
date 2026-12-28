@@ -4,6 +4,14 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.15 (2026-12-28)
+
+### Fixed
+
+- **Secret typing path for `type` with `secret: true` on Android (`packages/local`).** Routed `AdbDriver` `type` requests carrying `secret: true` through the same secret path as `type_secret`. Long ASCII secrets stay on `adb shell input text` without touching the clipboard, and non-ASCII secrets use `set-secret-file` with clipboard cleanup. [#160](https://github.com/lusor-ai/lusor/pull/160) by [@Adrian93Box](https://github.com/Adrian93Box).
+- **iOS accessibility timeout visual fallback during hybrid scrape (`apps/agent-service`).** Extended guarded visual fallback on iOS accessibility timeouts to hybrid `scrape` captures, preserving device-state guards, explicit `phone_screenshot` refusals, and `tree` mode behavior.
+- **Standalone test environment for background verification teardown (`apps/agent-service`).** Stubbed screen-checker environment variables in `judge-shadow-teardown.test.ts` so the `apps/agent-service` test suite runs cleanly without hosted credentials.
+
 ## 0.7.14 (2026-12-28)
 
 ### Added
