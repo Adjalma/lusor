@@ -12,6 +12,7 @@ import type {
   InteractTransport,
 } from "@lusor/local/interact-engine";
 import type { DeviceDetails } from "@lusor/local/device-driver";
+import { iosKeyboardGuard } from "@lusor/local/keyboard-rect";
 import { hasValidFrame, shownOn, type DeviceElement } from "../device-tools.js";
 import type { Captured, ScreenReader, ScreenView } from "../../screen-reader.js";
 import { deviceLockStateFromDetails } from "../../screen-guard.js";
@@ -426,9 +427,16 @@ export function registerIos(mobile: MobileSession): void {
     let iosLastTree = "";
     let iosLastAreas: IosScrollAreas | undefined;
     let iosLastTap: { x: number; y: number; before: ScreenView["reads"] } | undefined;
+    let iosLastKeyboardVisible: boolean | null = null;
+    let iosLastTreeMutationSeq = -1;
     let iosScreenBounds = { width: 430, height: 932 };
     let iosBoundsRead = false;
     const iosKnownBounds = (): { width: number; height: number } => (iosBoundsRead ? iosScreenBounds : { width: 0, height: 0 });
+
+    function resetIosKeyboardState(): void {
+      iosLastKeyboardVisible = null;
+      iosLastTreeMutationSeq = -1;
+    }
 
     function parseJsonString(value: unknown): unknown {
       if (typeof value !== "string") return value;
@@ -530,6 +538,7 @@ export function registerIos(mobile: MobileSession): void {
         iosOcrFallbackEls = [];
         iosLastTree = "";
         iosLastAreas = undefined;
+        resetIosKeyboardState();
         return { ok: false, text: scrubHoldError, details: { error: true, error_message: scrubHoldError } };
       }
       // `full:true` reaches the driver's /state as {"full":true}; the
@@ -554,6 +563,7 @@ export function registerIos(mobile: MobileSession): void {
         iosIndexedTargets = new Map();
         iosLastTree = "";
         iosLastAreas = undefined;
+        resetIosKeyboardState();
         const disconnect = result.status === 404 ? mobile.phoneOffline : undefined;
         const message = disconnect?.message ?? result.error_message;
         return {
@@ -567,6 +577,7 @@ export function registerIos(mobile: MobileSession): void {
         iosIndexedTargets = new Map();
         iosLastTree = "";
         iosLastAreas = undefined;
+        resetIosKeyboardState();
         const raw = result.capture === undefined
           ? "(bridge reply carried no capture payload)"
           : JSON.stringify(result.capture, null, 2);
@@ -611,8 +622,15 @@ export function registerIos(mobile: MobileSession): void {
         indexed_elements: iosIndexedTargets.size,
       };
       if (requireTree && !indexedTree.trim()) {
+        resetIosKeyboardState();
         return { ok: false, text: "iOS /state returned a blank tree", details: { error: true, error_message: "blank tree" } };
       }
+      const rawKbVisible =
+        state.phone_state !== null && typeof state.phone_state === "object" && "keyboardVisible" in state.phone_state
+          ? state.phone_state.keyboardVisible
+          : undefined;
+      iosLastKeyboardVisible = typeof rawKbVisible === "boolean" ? rawKbVisible : null;
+      iosLastTreeMutationSeq = mobile.deviceMutationSeq;
       const frame = (body: string) => `iOS UI state:\n${JSON.stringify(context, null, 2)}\n\n<accessibility_tree>\n${body}\n</accessibility_tree>`;
       noteScreen(frame(indexedTree));
       noteScreenRead(indexedTree);
@@ -720,6 +738,7 @@ export function registerIos(mobile: MobileSession): void {
         iosOcrFallbackEls = [];
         iosLastTree = view.text;
         iosLastAreas = undefined;
+        resetIosKeyboardState();
         mobile.noteAnalyticsSignal?.({ kind: "visual_fallback", fallback: "ios_ax_timeout" });
         console.info(`[screen] ${JSON.stringify({ session_id: config.session_id, read: "ios_ax_timeout_fallback", elements: view.els.length })}`);
         return view;
@@ -807,6 +826,7 @@ export function registerIos(mobile: MobileSession): void {
             iosOcrFallbackEls = [];
             iosLastTree = screenText;
             iosLastAreas = undefined;
+            resetIosKeyboardState();
             outText += `\n\n${screenText}`;
             outDetails = { ...outDetails, capture: { source: "screenshot", element_count: v.els.length, ...(adopted ? { seq: adopted.seq } : {}), ms: v.ms } };
           } catch (e) {
@@ -993,6 +1013,16 @@ export function registerIos(mobile: MobileSession): void {
       iosHidKeys: (signal) => iosTakesHidKeys(signal),
       canStopApp: true,
       a11yEngine: false,
+      keyboardGuard: (screen) => {
+        if (screen?.source === "screen") return undefined;
+        const fallbackTree = iosLastTreeMutationSeq >= 0 ? iosLastTree : "";
+        const tree = screen?.tree ?? fallbackTree;
+        const size = screen?.size ?? iosKnownBounds();
+        const kbVisible = (!screen ? iosLastTreeMutationSeq >= 0 : screen.tree === iosLastTree)
+          ? iosLastKeyboardVisible
+          : null;
+        return iosKeyboardGuard(tree, size, kbVisible);
+      },
       mayContinue: () => !screenshotsBlocked(),
       haltOnInterruption: () => config.halt_on_interruption,
       unlabeledLocate: "crop",
@@ -1030,6 +1060,7 @@ export function registerIos(mobile: MobileSession): void {
           iosOcrFallbackEls = [];
           iosLastTree = v.text;
           iosLastAreas = undefined;
+          resetIosKeyboardState();
           return {
             text: v.text,
             tree: v.text,
@@ -1245,6 +1276,7 @@ export function registerIos(mobile: MobileSession): void {
         }
         if (req.verb === "open_app" || req.verb === "kill") {
           iosLastTap = undefined;
+          resetIosKeyboardState();
           const app = String(req.params.bundle_identifier ?? "");
           if (!(req.raw && !req.capture) && !iosBundleRe.test(app)) {
             return { ok: false, error: `${req.verb}: invalid iOS bundle identifier '${app}'.` };
@@ -1256,6 +1288,7 @@ export function registerIos(mobile: MobileSession): void {
           return shellDispatchOutcome(r);
         }
         iosLastTap = undefined;
+        if (req.verb === "key" && req.params.key === "home") resetIosKeyboardState();
         const isRawHome = req.raw && !req.capture && req.verb === "key" && req.params.key === "home";
         const r = await dispatchTypedVerb(req.verb, req.params, signal, {
           ...(isRawHome ? { skipPostDelay: true } : { deferPostDelay: true }),
@@ -1604,6 +1637,7 @@ export function registerIos(mobile: MobileSession): void {
         const wireParams = { bundle_identifier: app };
         const result = await dispatchTypedVerb("kill", wireParams, signal);
         iosLastTap = undefined;
+        resetIosKeyboardState();
         if (!result.ok) {
           return {
             content: [{ type: "text" as const, text: `kill failed: ${result.error_message}` }],
@@ -1714,6 +1748,7 @@ export function registerIos(mobile: MobileSession): void {
       iosOcrFallbackEls = [];
       iosLastTree = view.text;
       iosLastAreas = undefined;
+      resetIosKeyboardState();
       const state: IosStateResult = {
         ok: true,
         text: view.text,

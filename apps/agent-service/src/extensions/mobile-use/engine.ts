@@ -61,7 +61,7 @@ export function registerEngine(mobile: MobileSession) {
     size: () => mobile.activeTransport?.size?.() ?? null,
     backButton: (screen) => mobile.activeTransport?.backButton?.(screen) ?? null,
     ...(config.platform === "ios" ? { iosHidKeys: (signal?: AbortSignal) => requireTransport().iosHidKeys!(signal) } : {}),
-    ...(config.platform === "android" ? { keyboardGuard: (screen) => requireTransport().keyboardGuard!(screen) } : {}),
+    keyboardGuard: (screen) => mobile.activeTransport?.keyboardGuard?.(screen),
     externalSeq: {
       get: () => mobile.deviceMutationSeq,
       bump: () => {
