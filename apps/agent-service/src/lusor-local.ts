@@ -30,23 +30,23 @@ iPhone over WebDriverAgent.
 Usage:
   lusor-local devices [--wda-url <url>]
   lusor-local run "<task>" [--device <serial>] [--wda-url <url>] [--read tree|hybrid|screen] [--lang en|ko] [--skill <path>]
-                  [--record] [--artifacts <dir>] [--model <id>]
+                  [--record] [--artifacts <dir>] [--model <id>] [--trace <file>]
   lusor-local scrape <app://address> [--device <serial>] [--wda-url <url>] [--formats markdown,screenshot]
-                     [--read tree|hybrid|screen] [--max-screens <1-${SCRAPE_MAX_SCREENS_LIMIT}>] [--record] [--artifacts <dir>] [--model <id>]
+                     [--read tree|hybrid|screen] [--max-screens <1-${SCRAPE_MAX_SCREENS_LIMIT}>] [--record] [--artifacts <dir>] [--model <id>] [--trace <file>]
   lusor-local scrape <app://tiktok|instagram/reels|youtube/shorts> --formats video
                      [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--prompt <text>] [--device <serial>] [--wda-url <url>]
                      [--record] [--artifacts <dir>]
   lusor-local crawl <app://address> [--device <serial>] [--formats markdown] [--read tree]
-                    [--limit <n>] [--max-depth <0-${CRAWL_DEPTH_MAX}>] [--record] [--artifacts <dir>] [--model <id>]
+                    [--limit <n>] [--max-depth <0-${CRAWL_DEPTH_MAX}>] [--record] [--artifacts <dir>] [--model <id>] [--trace <file>]
   lusor-local crawl <app://tiktok|instagram/reels|youtube/shorts> --formats video [--limit <n>]
                     [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--prompt <text>] [--device <serial>] [--wda-url <url>]
                     [--record] [--artifacts <dir>]
   lusor-local interact [<address>] --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats markdown,screenshot|video]
                        [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--video-prompt <text>] [--read tree|hybrid|screen] [--lang en|ko]
-                       [--fresh-launch] [--device <serial>] [--wda-url <url>] [--record] [--artifacts <dir>] [--model <id>]
+                       [--fresh-launch] [--device <serial>] [--wda-url <url>] [--record] [--artifacts <dir>] [--model <id>] [--trace <file>]
   lusor-local interact --id <id> --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats markdown,screenshot|video]
                        [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--video-prompt <text>] [--read tree|hybrid|screen] [--lang en|ko]
-                       [--artifacts <dir>] [--model <id>]
+                       [--artifacts <dir>] [--model <id>] [--trace <file>]
   lusor-local interact --id <id> --stop [--artifacts <dir>]
 
 devices prints a JSON array of the phones it finds: the Android phones adb lists, and an iPhone
@@ -76,6 +76,8 @@ is uploaded. On an iPhone, --record takes the runner's own H.264 stream from the
 ReplayKit Broadcast on port 9300 with the app's audio on 9301, else the screenshot stream on 9302,
 else screenshots. When a forward reaches the runner, forward those ports too (iproxy 9300 9300).
 LUSOR_WDA_VIDEO_PORT, LUSOR_WDA_AUDIO_PORT and LUSOR_WDA_SCREENSHOT_VIDEO_PORT name other ports.
+--trace <file> appends a JSONL latency trace (metadata only, never screen text, typed values or
+secrets) for this run. Tracing is off unless this flag or LUSOR_BENCH_TRACE is set.
 scrape --formats video watches one video of a feed app: it opens the app, records a clip of the
 video on screen for --max-seconds (default 15), reads the clip's frames with your own vision model
 and transcribes its sound with your own Whisper-compatible transcriber. crawl --formats video watches
@@ -139,6 +141,7 @@ const FLAGS = {
   id: { type: "string" },
   record: { type: "boolean" },
   "fresh-launch": { type: "boolean" },
+  trace: { type: "string" },
   stop: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -150,11 +153,11 @@ type BooleanFlag = Exclude<Flag, StringFlag>;
 
 const COMMAND_FLAGS: Record<Command, readonly Flag[]> = {
   devices: ["wda-url"],
-  run: ["device", "wda-url", "artifacts", "model", "read", "lang", "skill", "record"],
-  scrape: ["device", "wda-url", "artifacts", "model", "formats", "read", "max-screens", "max-videos", "max-seconds", "prompt", "record"],
-  crawl: ["device", "wda-url", "artifacts", "model", "formats", "read", "limit", "max-depth", "max-screens", "max-videos", "max-seconds", "prompt", "record"],
+  run: ["device", "wda-url", "artifacts", "model", "read", "lang", "skill", "record", "trace"],
+  scrape: ["device", "wda-url", "artifacts", "model", "formats", "read", "max-screens", "max-videos", "max-seconds", "prompt", "record", "trace"],
+  crawl: ["device", "wda-url", "artifacts", "model", "formats", "read", "limit", "max-depth", "max-screens", "max-videos", "max-seconds", "prompt", "record", "trace"],
   interact: [
-    "device", "wda-url", "artifacts", "model", "formats", "read", "lang", "record", "direct", "code", "code-file", "prompt", "url", "fresh-launch", "id", "stop",
+    "device", "wda-url", "artifacts", "model", "formats", "read", "lang", "record", "direct", "code", "code-file", "prompt", "url", "fresh-launch", "id", "stop", "trace",
     "max-seconds", "video-prompt", "max-videos",
   ],
 };
@@ -550,6 +553,8 @@ function modelOf(p: Parsed): Partial<RunConfig> {
 interface RunResult {
   status?: unknown;
   message?: unknown;
+  question?: unknown;
+  options?: unknown;
   failure_class?: unknown;
   output_mode?: unknown;
   answer?: unknown;
@@ -608,18 +613,30 @@ function savedVideo(entry: unknown, saved: (key: unknown) => string | undefined)
   };
 }
 
+/**
+ * A run that parked on a question, as the local CLI prints it: the question, the answers it offered, and the plain-text
+ * `error` that callers which read only `status` and `error` (Pi, Roam) display.
+ */
+function parkedAsk(result: RunResult): { question: string; options?: string[]; error: string } | null {
+  if (result.status !== "awaiting_human" || typeof result.question !== "string" || !result.question) return null;
+  const options = Array.isArray(result.options) ? result.options.filter((o): o is string => typeof o === "string") : [];
+  return { question: result.question, options: options.length > 0 ? options : undefined, error: codedFailure("awaiting_human", result.question) };
+}
+
 export function apiShape(kind: LocalRequest["kind"], outcome: LocalRunOutcome, artifactDir: string): { body: Record<string, unknown>; ok: boolean } {
   const result: RunResult = outcome.status === "resolved" ? record(outcome.payload) ?? {} : {};
   const completed = outcome.status === "resolved" && result.status === "completed";
+  const parked = outcome.status === "resolved" ? parkedAsk(result) : null;
   const error = completed ? null
+    : parked ? parked.error
     : outcome.status === "rejected" ? failureText(FALLBACK_CODE[kind], outcome.reason, null)
     : failureText(FALLBACK_CODE[kind], result.message, result.failure_class);
-  const status = completed ? "completed" : "failed";
+  const status = completed ? "completed" : parked ? "awaiting_human" : "failed";
   const recorded = outcome.recording || outcome.stepsPath ? { recording: outcome.recording ?? null, stepsPath: outcome.stepsPath ?? null } : {};
   const saved = (key: unknown) => (typeof key === "string" ? resolve(artifactDir, key) : undefined);
   const savedVideos = (videos: unknown) => (Array.isArray(videos) ? videos.map((entry) => savedVideo(entry, saved)) : undefined);
   if (kind === "agent") {
-    return { ok: completed, body: { success: completed, status, ...(completed ? { data: agentData(result) } : {}), expiresAt: null, error, ...recorded } };
+    return { ok: completed, body: { success: completed, status, ...(completed ? { data: agentData(result) } : {}), expiresAt: null, error, ...(parked ? { question: parked.question, options: parked.options } : {}), ...recorded } };
   }
   if (kind === "scrape") {
     const doc = record(result.answer);
@@ -671,6 +688,11 @@ async function driverFor(target: Target, artifactDir: string): Promise<DeviceDri
     const { WdaDriver } = await import("@lusor/local/drivers/wda");
     return new WdaDriver(target.wdaUrl, artifactDir, target.boundRunner !== undefined ? { runnerInstanceId: target.boundRunner } : {});
   }
+  const useEngine = ["1", "true", "on"].includes((process.env.LUSOR_ANDROID_ENGINE ?? "").trim().toLowerCase());
+  if (useEngine) {
+    const { AndroidEngineDriver } = await import("@lusor/local/drivers/android-engine");
+    return new AndroidEngineDriver(target.serial, artifactDir);
+  }
   const { AdbDriver } = await import("@lusor/local/drivers/adb");
   return new AdbDriver(target.serial, artifactDir);
 }
@@ -701,6 +723,11 @@ export async function runOn(
       driver, silent: true,
     });
   } finally {
+    if ("close" in driver && typeof driver.close === "function") {
+      try {
+        await Reflect.apply(driver.close, driver, []);
+      } catch {}
+    }
     console.log = log;
     console.info = info;
     console.debug = debug;
@@ -1348,9 +1375,11 @@ export function interactShape(id: string, turn: InteractTurn, outcome: LocalRunO
   const result: RunResult & { turn_document?: unknown; turn_document_error?: unknown } =
     outcome.status === "resolved" ? record(outcome.payload) ?? {} : {};
   const completed = outcome.status === "resolved" && result.status === "completed";
+  const parked = outcome.status === "resolved" ? parkedAsk(result) : null;
   const answer = turn.kind === "prompt" ? agentData(result) : record(result.answer)?.output ?? null;
   const value = turn.kind !== "direct" ? answer : Array.isArray(answer) ? answer.map((r) => savedPicture(r, artifactDir)) : savedPicture(answer, artifactDir);
   const error = completed ? (typeof result.turn_document_error === "string" ? result.turn_document_error : null)
+    : parked ? parked.error
     : outcome.status === "rejected" ? failureText(INTERACT_FALLBACK_CODE[turn.kind], outcome.reason, null)
     : failureText(INTERACT_FALLBACK_CODE[turn.kind], result.message, result.failure_class);
   const staleDirect = !completed && turn.kind === "direct" && typeof error === "string" && error.startsWith("stale_ref:") && isStaleRefDirectOutput(answer);
@@ -1364,7 +1393,8 @@ export function interactShape(id: string, turn: InteractTurn, outcome: LocalRunO
     body: {
       success: completed,
       id,
-      status: completed ? "completed" : "failed",
+      status: completed ? "completed" : parked ? "awaiting_human" : "failed",
+      ...(parked ? { question: parked.question, options: parked.options } : {}),
       output,
       ...(output !== null ? { outputKind: OUTPUT_KIND[turn.kind] } : {}),
       ...(doc ? {
@@ -1495,6 +1525,8 @@ export async function main(argv: string[]): Promise<number> {
       print(await listDevices(parsed));
       return 0;
     }
+    const tracePath = parsed.values.trace?.at(-1)?.trim();
+    if (tracePath) process.env.LUSOR_BENCH_TRACE = resolve(tracePath);
     if (parsed.command === "interact") return await interact(parsed);
     const local = parsed.command === "run" ? agentRequest(parsed) : parsed.command === "scrape" ? scrapeRequest(parsed) : crawlRequest(parsed);
     return await run(parsed, local);
