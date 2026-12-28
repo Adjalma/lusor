@@ -20,6 +20,7 @@ import {
   CLIP_HELPER_CLASS, CLIP_HELPER_DEX_BASE64, CLIP_HELPER_DEX_SHA256,
 } from "./android-clip-helper/clip-helper-dex.js";
 import { parseUiautomatorXml, uiautomatorPackage, uiautomatorRotation, type ScreenSize } from "./uiautomator.js";
+import { benchTrace } from "../bench-trace.js";
 
 interface AdbResult {
   code: number;
@@ -65,6 +66,8 @@ const UNSUPPORTED_SWIPE_PARAMS = ["catch_after_ms", "catch_hold_ms", "catch_back
 const SLOW_DRAG_MS = 800;
 const DEVICE_DETAILS_TIMEOUT_MS = 2_500;
 const DEVICE_DETAILS_MAX_BYTES = 1024 * 1024;
+/** Longer ASCII lines paste in one action instead of paying `input text`'s per-character cost. */
+const ASCII_PASTE_MIN_CHARS = 24;
 
 export type AndroidWindowLockState = "locked" | "unlocked" | "uncertain";
 
@@ -309,13 +312,29 @@ export class AdbDriver implements DeviceDriver {
   constructor(readonly serial: string, readonly artifactDir: string, private readonly adbPath = "adb") {}
 
   private async adb(args: string[], signal?: AbortSignal, timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = MAX_OUTPUT_BYTES): Promise<AdbResult> {
-    const pulled = await boundedStreamPull({
-      source: { kind: "command", command: this.adbPath, args: ["-s", this.serial, ...args] },
-      maxBytes,
-      signal,
-      timeoutMs,
-    });
-    return { code: pulled.code ?? -1, stdout: pulled.data ?? Buffer.alloc(0), stderr: pulled.stderr ?? "", overflowed: pulled.overflowed };
+    const started = performance.now();
+    const op = args[0] === "shell" ? `shell:${(args[1] ?? "unknown").split(/\s+/)[0]}` : (args[0] ?? "adb");
+    try {
+      const pulled = await boundedStreamPull({
+        source: { kind: "command", command: this.adbPath, args: ["-s", this.serial, ...args] },
+        maxBytes,
+        signal,
+        timeoutMs,
+      });
+      benchTrace("adb_cmd", {
+        serial: this.serial, op, timeout_ms: timeoutMs,
+        ms: Math.round((performance.now() - started) * 1000) / 1000,
+        code: pulled.code ?? -1,
+      });
+      return { code: pulled.code ?? -1, stdout: pulled.data ?? Buffer.alloc(0), stderr: pulled.stderr ?? "", overflowed: pulled.overflowed };
+    } catch (error) {
+      benchTrace("adb_cmd", {
+        serial: this.serial, op, timeout_ms: timeoutMs,
+        ms: Math.round((performance.now() - started) * 1000) / 1000,
+        ok: false, error: error instanceof Error ? error.name : "error",
+      });
+      throw error;
+    }
   }
 
   private async shellStep(args: string[], signal?: AbortSignal, timeoutMs?: number): Promise<Step> {
@@ -377,7 +396,7 @@ export class AdbDriver implements DeviceDriver {
 
   private async typeAsciiLine(line: string, signal?: AbortSignal): Promise<Step> {
     for (const arg of adbTextArgs(line)) {
-      const typed = await this.input(["text", arg], signal, DEFAULT_TIMEOUT_MS + arg.length * 50);
+      const typed = await this.input(["text", arg], signal, Math.min(DEFAULT_TIMEOUT_MS + arg.length * 50, 10_000));
       if (!typed.ok) return typed;
     }
     return { ok: true };
@@ -385,7 +404,8 @@ export class AdbDriver implements DeviceDriver {
 
   private async typeText(verb: string, text: string, signal?: AbortSignal, secret = false): Promise<Step> {
     const lines = text.split(/\r?\n/);
-    if (!/[^\x00-\x7f]/.test(text)) {
+    const allShortAscii = !/[^\x00-\x7f]/.test(text) && lines.every((line) => secret || line.length < ASCII_PASTE_MIN_CHARS);
+    if (allShortAscii) {
       for (const [i, line] of lines.entries()) {
         if (i > 0) {
           const enter = await this.keys([KEYCODE_ENTER], signal);
@@ -406,7 +426,9 @@ export class AdbDriver implements DeviceDriver {
           if (!enter.ok) return enter;
         }
         if (line === "") continue;
-        if (!/[^\x00-\x7f]/.test(line)) {
+        const isPureAscii = !/[^\x00-\x7f]/.test(line);
+        const useClipboard = !isPureAscii || (!secret && line.length >= ASCII_PASTE_MIN_CHARS);
+        if (!useClipboard) {
           const typed = await this.typeAsciiLine(line, signal);
           if (!typed.ok) return typed;
           continue;
@@ -417,11 +439,23 @@ export class AdbDriver implements DeviceDriver {
             clipboardTouched = true;
             throw signal.reason ?? new Error("aborted");
           }
+          if (isPureAscii) {
+            const typed = await this.typeAsciiLine(line, signal);
+            if (!typed.ok) return typed;
+            continue;
+          }
           return { ok: false, error: `${verb}: ${clipboardOutcomeError(written)}` };
         }
         clipboardTouched = true;
         const pasted = await this.paste(signal);
-        if (!pasted.ok) return pasted;
+        if (!pasted.ok) {
+          if (isPureAscii && !signal?.aborted) {
+            const typed = await this.typeAsciiLine(line, signal);
+            if (!typed.ok) return typed;
+            continue;
+          }
+          return pasted;
+        }
         if (secret) await delay(SECRET_PASTE_CLEAR_DELAY_MS, signal);
       }
       return { ok: true };
@@ -589,7 +623,11 @@ export class AdbDriver implements DeviceDriver {
     try {
       step = await this.verb(verb, request.params ?? {}, request, signal);
     } catch (err) {
-      return { answered: false, status: 503, error: `adb: ${err instanceof Error ? err.message : String(err)}` };
+      const message = err instanceof Error ? err.message : String(err);
+      return {
+        answered: false, status: 503, error: `adb: ${message}`,
+        ...(/timed?\s*out|timeout/i.test(message) ? { failure: "timed_out" as const } : {}),
+      };
     }
     if (!step) return { answered: false, status: 501, error: `unknown verb '${request.verb}': the adb driver does not support it` };
     if (!step.ok && step.unsupported) return { answered: false, status: 501, error: step.error, unsupported: true };

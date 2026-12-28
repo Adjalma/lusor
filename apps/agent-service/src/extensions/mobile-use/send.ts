@@ -92,9 +92,10 @@ function dataUrlToImageContent(dataUrl: string): ImageContent | null {
 
 export function createSendGate(mobile: MobileSession) {
   const {
-    egress, config, console, SEND_CACHE_MAX_AGE_MS, sendScreens, extract, screenshotsBlocked,
+    egress, config, console, sendScreens, extract, screenshotsBlocked,
     sendScreenPkgs, judge,
   } = mobile;
+  const SEND_TREE_MAX_AGE_MS = 10_000;
 
   let sendRefusals = 0;
   const refusedSendTargets: SendTarget[] = [];
@@ -194,7 +195,7 @@ export function createSendGate(mobile: MobileSession) {
   };
   async function hostedSendGate(verb: string, params: Record<string, unknown>, signal: AbortSignal | undefined): Promise<SendGateRefusal | null> {
     const refused = (text: string): SendGateRefusal => ({ content: [{ type: "text" as const, text }], details: { error: true, reason: "destination_unconfirmed" }, isError: true });
-    const young = mobile.sendTreeFresh && mobile.lastReadTree !== null && performance.now() - mobile.lastReadAtMs < SEND_CACHE_MAX_AGE_MS;
+    const young = mobile.sendTreeFresh && mobile.lastReadTree !== null && performance.now() - mobile.lastReadAtMs < SEND_TREE_MAX_AGE_MS;
     if (young && sendLike(verb, params, mobile.lastReadTree!) === null) return null;
     const screenReader = await mobile.screenReaderFor(signal);
     const fresh = screenReader ? await freshScreenRead?.(signal).catch(() => null) ?? null : null;

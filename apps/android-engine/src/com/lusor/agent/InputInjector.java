@@ -22,8 +22,6 @@ final class InputInjector {
     static final int KEYCODE_V = 50;
     static final int META_CTRL_ON = 0x1000;
 
-    private static final java.util.Random STEALTH_RNG = new java.util.Random();
-
     private static Object inputManager() {
         try {
             return Class.forName("android.hardware.input.InputManager")
@@ -44,19 +42,7 @@ final class InputInjector {
         runGesture(PLAIN, p -> Gesture.tap(p, x, y, TAP_HOLD_MS));
     }
 
-    static void stealthTap(float x, float y) {
-        int[] size = DisplaySize.current();
-        float jx = StealthMotion.jitterPoint(x, size[0], STEALTH_RNG);
-        float jy = StealthMotion.jitterPoint(y, size[1], STEALTH_RNG);
-        runStealthGesture(p -> Gesture.tap(p, jx, jy, StealthMotion.tapHoldMs(STEALTH_RNG)));
-    }
-
-    private static void runStealthGesture(GestureBody body) {
-        float[] contactBase = StealthMotion.contactBase(STEALTH_RNG);
-        runGesture(() -> StealthMotion.contact(contactBase, STEALTH_RNG), body);
-    }
-
-    private static void runGesture(java.util.function.Supplier<float[]> contact, GestureBody body) {
+    static void runGesture(java.util.function.Supplier<float[]> contact, GestureBody body) {
         Object im = inputManager();
         long downTime = SystemClock.uptimeMillis();
         Gesture.Pointer pointer = new Gesture.Pointer() {
@@ -98,7 +84,7 @@ final class InputInjector {
         }
     }
 
-    private interface GestureBody {
+    interface GestureBody {
         void run(Gesture.Pointer pointer) throws InterruptedException;
     }
 
@@ -169,17 +155,6 @@ final class InputInjector {
     private static float density() {
         int dpi = android.util.DisplayMetrics.DENSITY_DEVICE_STABLE;
         return dpi > 0 ? dpi / 160f : 2.625f;
-    }
-
-    static void stealthSwipe(float x1, float y1, float x2, float y2, long durationMs) {
-        if (durationMs < 0 || durationMs > Gesture.MAX_SWIPE_DURATION_MS) {
-            throw new IllegalArgumentException(
-                    "duration_ms must be 0-" + Gesture.MAX_SWIPE_DURATION_MS + ", got " + durationMs);
-        }
-        final long duration = durationMs == 0 ? Gesture.DEFAULT_SWIPE_DURATION_MS : durationMs;
-        int[] size = DisplaySize.current();
-        float[][] path = StealthMotion.swipePath(x1, y1, x2, y2, size[0], size[1], STEALTH_RNG);
-        runStealthGesture(p -> Gesture.swipe(p, path, duration));
     }
 
     private static long gestureDownTime = -1;
@@ -261,7 +236,8 @@ final class InputInjector {
         }
     }
 
-    private static final float[] PLAIN_CONTACT = {0.6f, 46f, 46f * StealthMotion.TOUCH_MINOR_RATIO};
+    private static final float PLAIN_TOUCH_MINOR_RATIO = 0.85f;
+    private static final float[] PLAIN_CONTACT = {0.6f, 46f, 46f * PLAIN_TOUCH_MINOR_RATIO};
 
     /** The ordinary gestures' contact: the same fixed fingertip on every event. */
     private static final java.util.function.Supplier<float[]> PLAIN = () -> PLAIN_CONTACT;
@@ -347,23 +323,15 @@ final class InputInjector {
     }
 
     static int typeText(String text) {
-        return typeText(text, false, false);
-    }
-
-    static int stealthTypeText(String text) {
-        return typeText(text, false, true);
-    }
-
-    static int stealthTypeSecret(String text) {
-        return typeText(text, true, true);
+        return typeTextWithDelays(text, false, null);
     }
 
     static int typeSecret(String text) {
-        return typeText(text, true, false);
+        return typeTextWithDelays(text, true, null);
     }
 
-    private static final long PLAIN_KEY_DELAY_MS = 20;
-    private static final long PLAIN_SHIFT_STEP_MS = 4;
+    private static final long PLAIN_KEY_DELAY_MS = 10;
+    private static final long PLAIN_SHIFT_STEP_MS = 2;
     private static final long PLAIN_TYPE_BUDGET_MS = 4_000;
     private static final long CLIPBOARD_PASTE_DELAY_MS = 20;
 
@@ -434,7 +402,7 @@ final class InputInjector {
         if (keys != null) {
             return injectPlainStrict(im, keys, countSteps(keys));
         }
-        int injected = typeUnicodeLines(im, kcm, text, false);
+        int injected = typeUnicodeLines(im, kcm, text, null);
         return new TypeResult(injected, len);
     }
 
@@ -576,14 +544,15 @@ final class InputInjector {
                 ev -> injectChecked(im, ev), false);
     }
 
-    private static int injectAsciiSegment(Object im, KeyEvent[][] keys, boolean stealth) {
+    private static int injectAsciiSegment(Object im, KeyEvent[][] keys,
+            java.util.function.IntFunction<long[]> customDelays) {
         int len = keys.length;
         long steps = countSteps(keys);
-        long[] delays = stealth ? StealthMotion.keyDelaysMs(len, STEALTH_RNG) : null;
+        long[] delays = customDelays != null ? customDelays.apply(len) : null;
         long plannedMs = PLAIN_KEY_DELAY_MS * Math.max(0, len - 1) + PLAIN_SHIFT_STEP_MS * steps;
         long scale = Math.max(PLAIN_TYPE_BUDGET_MS, plannedMs);
         long keyDelay = PLAIN_KEY_DELAY_MS * PLAIN_TYPE_BUDGET_MS / scale;
-        long stepDelay = stealth ? 0 : PLAIN_SHIFT_STEP_MS * PLAIN_TYPE_BUDGET_MS / scale;
+        long stepDelay = customDelays != null ? 0 : PLAIN_SHIFT_STEP_MS * PLAIN_TYPE_BUDGET_MS / scale;
         int injected = 0;
         for (int i = 0; i < len; i++) {
             long delay = delays != null ? delays[i] : i > 0 ? keyDelay : 0;
@@ -614,7 +583,8 @@ final class InputInjector {
         return true;
     }
 
-    private static int typeUnicodeLines(Object im, KeyCharacterMap kcm, String text, boolean stealth) {
+    private static int typeUnicodeLines(Object im, KeyCharacterMap kcm, String text,
+            java.util.function.IntFunction<long[]> customDelays) {
         int len = text.length();
         int injected = 0;
         int start = 0;
@@ -625,7 +595,7 @@ final class InputInjector {
                 String segment = text.substring(start, end);
                 KeyEvent[][] segKeys = mapKeyEvents(kcm, segment);
                 if (segKeys != null) {
-                    int segInjected = injectAsciiSegment(im, segKeys, stealth);
+                    int segInjected = injectAsciiSegment(im, segKeys, customDelays);
                     injected += segInjected;
                     if (segInjected < segment.length()) {
                         EngineLog.log("type: key injection failed");
@@ -650,18 +620,19 @@ final class InputInjector {
     }
 
     private static int injectTimedKeySequences(Object im, KeyEvent[][] keys, long steps,
-            boolean stealth, boolean logUnmapped) {
+            java.util.function.IntFunction<long[]> customDelays, boolean logUnmapped) {
         int len = keys.length;
-        long[] delays = stealth ? StealthMotion.keyDelaysMs(len, STEALTH_RNG) : null;
+        long[] delays = customDelays != null ? customDelays.apply(len) : null;
         long plannedMs = PLAIN_KEY_DELAY_MS * Math.max(0, len - 1) + PLAIN_SHIFT_STEP_MS * steps;
         long scale = Math.max(PLAIN_TYPE_BUDGET_MS, plannedMs);
         long keyDelay = PLAIN_KEY_DELAY_MS * PLAIN_TYPE_BUDGET_MS / scale;
-        long stepDelay = stealth ? 0 : PLAIN_SHIFT_STEP_MS * PLAIN_TYPE_BUDGET_MS / scale;
+        long stepDelay = customDelays != null ? 0 : PLAIN_SHIFT_STEP_MS * PLAIN_TYPE_BUDGET_MS / scale;
         return injectTextSequences(keys, delays, keyDelay, stepDelay,
                 SystemClock::sleep, SystemClock::uptimeMillis, ev -> injectChecked(im, ev), logUnmapped);
     }
 
-    private static int typeText(String text, boolean secret, boolean stealth) {
+    static int typeTextWithDelays(String text, boolean secret,
+            java.util.function.IntFunction<long[]> customDelays) {
         int len = text.length();
         if (len == 0) return 0;
         Object im = inputManager();
@@ -669,9 +640,9 @@ final class InputInjector {
         if (!secret) {
             KeyEvent[][] mapped = mapKeyEvents(kcm, text);
             if (mapped != null) {
-                return injectTimedKeySequences(im, mapped, countSteps(mapped), stealth, true);
+                return injectTimedKeySequences(im, mapped, countSteps(mapped), customDelays, true);
             }
-            return typeUnicodeLines(im, kcm, text, stealth);
+            return typeUnicodeLines(im, kcm, text, customDelays);
         }
         KeyEvent[][] keys = new KeyEvent[len][];
         long steps = 0;
@@ -679,6 +650,6 @@ final class InputInjector {
             keys[i] = kcm.getEvents(new char[]{text.charAt(i)});
             if (keys[i] != null) steps += keys[i].length - 1;
         }
-        return injectTimedKeySequences(im, keys, steps, stealth, false);
+        return injectTimedKeySequences(im, keys, steps, customDelays, false);
     }
 }

@@ -640,6 +640,66 @@ describe("AdbDriver Unicode/Hangul typing and ClipHelper fallback", () => {
     ]);
   });
 
+  test("pastes long non-secret ASCII lines (>=24 chars) via clipboard", async () => {
+    const { driver: stub, readCalls } = makeAdbStub("adb-ascii-long", "exit 0");
+    const text = "A long ASCII sentence that should paste in one action.";
+    expect(await stub.dispatch({ verb: "type", params: { text } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(readCalls()).toEqual([
+      ["-s", "emulator-5554", "shell", "'cmd'", "'clipboard'", "'set-text'", `'${text}'`],
+      ["-s", "emulator-5554", "shell", "getprop", "ro.build.version.sdk"],
+      ["-s", "emulator-5554", "shell", "input", "keycombination", "113", "50"],
+    ]);
+  });
+
+  test("keeps long ASCII type_secret strictly on adb shell input text without touching clipboard", async () => {
+    const { driver: stub, readCalls } = makeAdbStub("adb-ascii-long-secret", "exit 0");
+    const secretText = "super-long-ascii-secret-password-over-24-chars";
+    expect(await stub.dispatch({ verb: "type_secret", params: { text: secretText } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(readCalls()).toEqual([
+      ["-s", "emulator-5554", "shell", "input", "text", "super\\-long\\-ascii\\-secret\\-password\\-over\\-24\\-chars"],
+    ]);
+  });
+
+  test("falls back cleanly to input text when clipboard paste fails on long pure-ASCII lines", async () => {
+    const { driver: stub, readCalls } = makeAdbStub(
+      "adb-ascii-clip-fallback",
+      `if [ "$3" = "shell" ] && [ "$4" = "'cmd'" ] && [ "$5" = "'clipboard'" ]; then\n`
+        + `  printf 'clipboard blocked by ROM\\n' >&2\n`
+        + `  exit 1\n`
+        + `fi\n`
+        + `exit 0`,
+    );
+    const text = "Long pure ASCII fallback line over 24 chars";
+    expect(await stub.dispatch({ verb: "type", params: { text } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(readCalls()).toEqual([
+      ["-s", "emulator-5554", "shell", "'cmd'", "'clipboard'", "'set-text'", `'${text}'`],
+      ["-s", "emulator-5554", "shell", "input", "text", "Long%spure%sASCII%sfallback%sline%sover%s24%schars"],
+    ]);
+  });
+
+  test("surfaces failure: timed_out in dispatch when an adb command times out", async () => {
+    const { driver: stub } = makeAdbStub("adb-dispatch-timeout", "exit 0");
+    const controller = new AbortController();
+    controller.abort(new Error("command timed out after 10000ms"));
+    const out = await stub.dispatch({ verb: "tap", params: { x: 10, y: 20 } }, controller.signal);
+    expect(out).toMatchObject({
+      answered: false,
+      status: 503,
+      failure: "timed_out",
+    });
+    if (out.answered) throw new Error("expected unanswered timeout outcome");
+    expect(out.error).toContain("timed out");
+  });
+
   test("types Korean Hangul, mixed Unicode, multi-line, leading dash, quotes, and emoji via cmd clipboard when supported", async () => {
     const { driver: stub, readCalls } = makeAdbStub("adb-cmd-clip-ok", "exit 0");
 

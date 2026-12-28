@@ -8,6 +8,9 @@ export const SCREEN_READ_BLOCK = 8;
 
 const READ_START = "iOS UI state:\n";
 const READ_END = "</accessibility_tree>";
+const SCREEN_JSON_TOOL = /^(?:phone_|device_|codemode$)/;
+const REF_PATTERN = /^e\d+$/;
+const ANDROID_VISIBLE_LIMIT = 4000;
 
 export interface ElisionResult {
   messages: AgentMessage[];
@@ -136,6 +139,119 @@ function spansIn(text: string): Array<[number, number]> {
   return out.sort((x, y) => x[0] - y[0]);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isBox4(value: unknown): value is [number, number, number, number] {
+  return Array.isArray(value)
+    && value.length === 4
+    && value.every((n) => typeof n === "number" && Number.isFinite(n));
+}
+
+function normalizeText(value: unknown): string {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+}
+
+function androidScreenAt(text: string, start: number): number | null {
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  let end = -1;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escape) {
+        escape = false;
+      } else if (ch === "\\") {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        end = i + 1;
+        break;
+      }
+    }
+  }
+  if (end < 0) return null;
+  const slice = text.slice(start, end);
+  if (!slice.includes('"elements"')) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(slice);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed.elements)) return null;
+  const elements: Record<string, unknown>[] = [];
+  for (const el of parsed.elements) {
+    if (!isRecord(el) || typeof el.type !== "string") return null;
+    elements.push(el);
+  }
+  const hasSeq = typeof parsed.seq === "number" && Number.isFinite(parsed.seq);
+  const hasElementMarker = elements.length > 0 && elements.every(
+    (el) => (typeof el.ref === "string" && REF_PATTERN.test(el.ref)) || isBox4(el.box) || isBox4(el.frame),
+  );
+  if (!hasSeq && !hasElementMarker) return null;
+  return end;
+}
+
+function androidSpansIn(text: string): Array<[number, number]> {
+  if (!text.includes('"elements"')) return [];
+  const out: Array<[number, number]> = [];
+  for (let i = text.indexOf("{"); i >= 0; i = text.indexOf("{", i)) {
+    const end = androidScreenAt(text, i);
+    if (end !== null) {
+      out.push([i, end]);
+      i = end;
+    } else {
+      i++;
+    }
+  }
+  return out;
+}
+
+function androidStub(block: string): string {
+  let name = "unknown screen";
+  let count = 0;
+  let visible = "";
+  try {
+    const parsed: unknown = JSON.parse(block);
+    if (isRecord(parsed)) {
+      const label = [normalizeText(parsed.app), normalizeText(parsed.title)]
+        .filter(Boolean)
+        .join("/");
+      if (label) name = label;
+      if (Array.isArray(parsed.elements)) {
+        count = parsed.elements.length;
+        const seen = new Set<string>();
+        const parts: string[] = [];
+        for (const el of parsed.elements) {
+          if (!isRecord(el)) continue;
+          for (const key of ["text", "desc", "value"] as const) {
+            const v = normalizeText(el[key]);
+            if (!v || seen.has(v)) continue;
+            seen.add(v);
+            parts.push(v);
+          }
+        }
+        visible = parts.join(" · ");
+      }
+    }
+  } catch {}
+  const head = `[earlier screen read elided: ${name}, ${count} elements; its refs and boxes are stale, use the latest read`;
+  return visible ? `${head}. Visible text:]\n${visible.slice(0, ANDROID_VISIBLE_LIMIT)}` : `${head}]`;
+}
+
 export function elideScreenReads(
   messages: AgentMessage[],
   keep = SCREEN_READ_KEEP,
@@ -147,12 +263,20 @@ export function elideScreenReads(
   }
   const spans: Span[] = [];
   for (let m = 0; m < messages.length; m++) {
-    const msg = messages[m] as { role?: string; content?: unknown };
+    const msg = messages[m] as { role?: string; toolName?: unknown; content?: unknown };
     if (msg.role !== "toolResult" || !Array.isArray(msg.content)) continue;
+    const screenJsonTool = typeof msg.toolName === "string" && SCREEN_JSON_TOOL.test(msg.toolName);
     for (let p = 0; p < msg.content.length; p++) {
       const part = msg.content[p] as { type?: string; text?: unknown };
       if (part.type !== "text" || typeof part.text !== "string") continue;
-      for (const [start, end] of spansIn(part.text)) spans.push({ message: m, part: p, start, end });
+      const found = spansIn(part.text);
+      if (screenJsonTool) {
+        for (const span of androidSpansIn(part.text)) {
+          if (!found.some(([a, b]) => span[0] < b && a < span[1])) found.push(span);
+        }
+        found.sort((x, y) => x[0] - y[0]);
+      }
+      for (const [start, end] of found) spans.push({ message: m, part: p, start, end });
     }
   }
   const pending = spans.filter((s) => s.message > lastAssistant).length;
@@ -174,7 +298,8 @@ export function elideScreenReads(
     for (const [p, ps] of byPart) {
       let text = content[p]!.text as string;
       for (const s of ps.sort((a, b) => b.start - a.start)) {
-        const replacement = stub(text.slice(s.start, s.end));
+        const slice = text.slice(s.start, s.end);
+        const replacement = slice.trimStart().startsWith("{") ? androidStub(slice) : stub(slice);
         charsSaved += s.end - s.start - replacement.length;
         text = text.slice(0, s.start) + replacement + text.slice(s.end);
       }

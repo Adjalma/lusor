@@ -8,6 +8,7 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./drivers/android-engine": "./src/drivers/android-engine.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {

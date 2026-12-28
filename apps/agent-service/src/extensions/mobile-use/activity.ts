@@ -12,7 +12,7 @@ import type { MobileSession } from "./session.js";
 
 export function createActivity(mobile: MobileSession) {
   const {
-    config, console, egressDeep, env, envFlagSession, pi, deviceMutationCalls,
+    config, console, egressDeep, env, pi, deviceMutationCalls,
   } = mobile;
 
   async function releasePendingRecordingReservation(): Promise<void> {
@@ -115,7 +115,8 @@ export function createActivity(mobile: MobileSession) {
     return env("MOBILE_USE_REQUESTED_MODEL")?.trim() || "lusor";
   }
 
-  if (config.platform === "ios" && envFlagSession("LUSOR_ELIDE_SCREEN_READS")) {
+  const elideFlag = env("LUSOR_ELIDE_SCREEN_READS")?.trim().toLowerCase();
+  if (elideFlag !== "0" && elideFlag !== "false" && elideFlag !== "off") {
     const positive = (key: string, fallback: number) => {
       const v = Number.parseInt(env(key) ?? "", 10);
       return Number.isFinite(v) && v > 0 ? v : fallback;

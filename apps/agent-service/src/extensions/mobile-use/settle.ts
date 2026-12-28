@@ -99,23 +99,28 @@ export function createSettle(mobile: MobileSession) {
     const fits = (elapsed: number, reads: number) => mobile.uiReadMsEstimate !== undefined && elapsed + reads * mobile.uiReadMsEstimate <= max;
     const skip =
       daemon ? "daemon_not_settled"
+      : max <= 0 ? "disabled"
       : opts === null || opts.ui === false ? "no_read"
       : opts.screenshot || opts.only || (opts.verbosity !== undefined && opts.verbosity !== "default") ? "read_format"
       : config.platform !== "android" ? "platform"
       : !action ? "no_action"
       : POST_SETTLE_FULL_VERBS.has(action.verb) ? "verb"
       : action.before === undefined ? "no_baseline"
-      : !fits(POST_SETTLE_FIRST_MS + POST_SETTLE_GAP_MS, 2) ? "slow_reads"
       : undefined;
     if (!skip && action?.before !== undefined) {
       if (await until(POST_SETTLE_FIRST_MS)) return { aborted: true };
       const a = await captureUiViaSidecar(opts!, signal);
-      if (a.ok && fits(Date.now() - started + POST_SETTLE_GAP_MS, 1)) {
-        if (await mobile.sleepWithAbort(POST_SETTLE_GAP_MS, signal)) return { aborted: true };
-        const b = await captureUiViaSidecar(opts!, signal);
-        if (b.ok) {
-          const sig = postSettleSig(b.bundle.elements, b.bundle.interactive);
-          if (sig === postSettleSig(a.bundle.elements, a.bundle.interactive) && sig !== action.before) return done(true, undefined, b.bundle);
+      if (a.ok) {
+        const sigA = postSettleSig(a.bundle.elements, a.bundle.interactive);
+        if (fits(Date.now() - started + POST_SETTLE_GAP_MS, 1)) {
+          if (await mobile.sleepWithAbort(POST_SETTLE_GAP_MS, signal)) return { aborted: true };
+          const b = await captureUiViaSidecar(opts!, signal);
+          if (b.ok) {
+            const sig = postSettleSig(b.bundle.elements, b.bundle.interactive);
+            if (sig === sigA && sig !== action.before) return done(true, undefined, b.bundle);
+          }
+        } else if (sigA !== action.before || Date.now() - started >= max) {
+          return done(sigA !== action.before, "single_read", a.bundle);
         }
       }
     }
