@@ -484,6 +484,7 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
         frame_age_ms: fallback.captured.frameAgeMs ?? 0,
         wall_ms: Date.now() - started,
       })}`);
+      mobile.noteAnalyticsSignal?.({ kind: "native_screenshot_fallback", source: fallback.source });
       return fallback.captured;
     };
     const askSafe = async (mode: boolean | "transition", timeoutMs: number): Promise<Awaited<ReturnType<typeof ask>>> => {
@@ -1028,6 +1029,7 @@ export function createScreenReads(mobile: MobileSession): ScreenReads {
       );
       if (screenshotsBlocked() || signal?.aborted) return null;
       await commitScreenRead(view);
+      mobile.noteAnalyticsSignal?.({ kind: "visual_fallback", fallback: "android_null_root" });
       console.info(`[screen] ${JSON.stringify({ session_id: config.session_id, read: "null_root_fallback", elements: view.els.length })}`);
       return view;
     } catch (fallbackError) {

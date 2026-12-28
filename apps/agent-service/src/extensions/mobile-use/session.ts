@@ -19,7 +19,7 @@ import {
 } from "@lusor/local/judge";
 import { judgeSettings } from "@lusor/local/judge-config";
 import { formClosed } from "@lusor/local/transfer-readback";
-import type { ScreenshotSink } from "../../analytics.js";
+import type { RunAnalyticsSignalSink, ScreenshotSink } from "../../analytics.js";
 import {
   ASK_HUMAN_WAIT_MS, DONE_CHECK_FRAME_FETCH_MS, newScreenTrail, recordScreen, SCREEN_TRAIL_ENTRY,
 } from "@lusor/local/judge-steering";
@@ -89,7 +89,7 @@ import {
 import { normalizeMobileUseArgs, normalizeCapture, ProgressField, type ProgressFieldInput } from "./arguments.js";
 import type {
   RestoredState, ExtractState, MemoryState, DoneState, ProgressLedgerState,
-  CompletionResult, MobileUseExtensionOptions,
+  CompletionResult, MobileUseExtensionOptions as BaseMobileUseExtensionOptions,
 } from "./contracts.js";
 import { type IndexedElement, type ScrollArea, scrollAreaFromNodes } from "./elements.js";
 import { type FocusNode, createTyping } from "./typing.js";
@@ -147,10 +147,14 @@ export interface ChainRead {
   bundle?: CaptureBundle;
 }
 
+export type MobileUseExtensionOptions = BaseMobileUseExtensionOptions & {
+  noteSignal?: RunAnalyticsSignalSink;
+};
+
 export function createMobileUseExtension(
   sessionEnv: Record<string, string | undefined> = {},
   {
-    catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, piRetriesModel,
+    catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, noteSignal, piRetriesModel,
     systemProbeJudge, deviceDriver, transcript, requestAudit, startupUsage, sessionStartedAt,
     sendCheckModel,
   }: MobileUseExtensionOptions = {},
@@ -184,7 +188,7 @@ export function createMobileUseExtension(
       }
     }
     await createSession(pi, environment, vault, {
-      catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, piRetriesModel,
+      catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, noteSignal, piRetriesModel,
       systemProbeJudge, deviceDriver, transcript, requestAudit, startupUsage, sessionStartedAt,
       sendCheckModel,
     });
@@ -198,7 +202,7 @@ async function createSession(
   environment: ReturnType<typeof readEnvironment>,
   vault: CredentialVault | null,
   {
-    catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, piRetriesModel, systemProbeJudge,
+    catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, noteSignal, piRetriesModel, systemProbeJudge,
     deviceDriver, transcript, requestAudit, startupUsage, sessionStartedAt: openedAt,
     sendCheckModel,
   }: MobileUseExtensionOptions,
@@ -589,6 +593,13 @@ async function createSession(
       screenshotSink.capture(shot);
     } catch {}
   };
+  const noteAnalyticsSignal: RunAnalyticsSignalSink | undefined = noteSignal
+    ? (signal) => {
+        try {
+          noteSignal(signal);
+        } catch {}
+      }
+    : undefined;
   const suppressReplayForSessionSecret = (reason: string) => {
     if (sessionHasSecrets) return;
     sessionHasSecrets = true;
@@ -2399,6 +2410,7 @@ async function createSession(
       get screenshotExposureResult() { return screenshotExposureResult; },
       get replayCaptureEnabled() { return replayCaptureEnabled; },
       get offerScreenshot() { return offerScreenshot; },
+      get noteAnalyticsSignal() { return noteAnalyticsSignal; },
       get suppressReplayForSessionSecret() { return suppressReplayForSessionSecret; },
       get restoreReplayGateFromJournal() { return restoreReplayGateFromJournal; },
       get typedSecretValues() { return typedSecretValues; },

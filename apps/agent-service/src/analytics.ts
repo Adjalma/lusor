@@ -46,11 +46,20 @@ export function messageGeneration(
     ...(toolRoster ? { toolRoster } : {}) };
 }
 
+export type VisualFallbackKind = "android_null_root" | "ios_ax_timeout";
+
+export type RunAnalyticsSignal =
+  | { kind: "native_screenshot_fallback"; source: "inline" | "latest_screenshot" }
+  | { kind: "visual_fallback"; fallback: VisualFallbackKind };
+
+export type RunAnalyticsSignalSink = (signal: RunAnalyticsSignal) => void;
+
 /** One run's analytics: a session extension, the sink for each model call and each screenshot, and `end` once the run is over. */
 export interface RunAnalytics {
   factory: ExtensionFactory;
   generation: BilledGenerationSink;
   screenshots: ScreenshotSink;
+  noteSignal?: RunAnalyticsSignalSink;
   end(failed?: boolean): void;
 }
 

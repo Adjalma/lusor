@@ -691,6 +691,7 @@ export function registerIos(mobile: MobileSession): void {
         iosOcrFallbackEls = [];
         iosLastTree = view.text;
         iosLastAreas = undefined;
+        mobile.noteAnalyticsSignal?.({ kind: "visual_fallback", fallback: "ios_ax_timeout" });
         console.info(`[screen] ${JSON.stringify({ session_id: config.session_id, read: "ios_ax_timeout_fallback", elements: view.els.length })}`);
         return view;
       } catch (fallbackError) {

@@ -25,6 +25,7 @@ export interface SessionOwner {
   user_id: unknown; tenant_id: unknown; workspace_id: unknown;
   agent_id?: unknown;
   device_id?: unknown; device_name?: unknown;
+  device_tier?: string | null;
 }
 
 export interface AppMapRows {

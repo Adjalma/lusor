@@ -779,7 +779,7 @@ async function constructSession(
 
     extensionAttached = true;
     const extensionFactories: ExtensionFactory[] = [
-      createMobileUseExtension(sessionEnv, { catalogInstaller: createCatalogInstallProvider(sessionEnv), stopSignal: opts?.signal, onBilledGeneration: analytics?.generation, screenshotSink: analytics?.screenshots,
+      createMobileUseExtension(sessionEnv, { catalogInstaller: createCatalogInstallProvider(sessionEnv), stopSignal: opts?.signal, onBilledGeneration: analytics?.generation, screenshotSink: analytics?.screenshots, noteSignal: analytics?.noteSignal,
         transcript: sessionManager, requestAudit, startupUsage, sessionStartedAt, deviceDriver: opts?.deviceDriver,
         piRetriesModel: () => settingsManager.getRetrySettings().enabled, systemProbeJudge: defaultTurnJudge,
         sendCheckModel: { model, completeSimple: (m, ctx, o) => modelRuntime.completeSimple(m, ctx, o) } }),

@@ -1,4 +1,4 @@
-export type { MobileUseConfig, MobileUseExtensionOptions } from "./mobile-use/contracts.js";
+export type { MobileUseConfig } from "./mobile-use/contracts.js";
 export {
   customerKeyUsage,
   estimateUsageCost,
@@ -33,4 +33,4 @@ export {
   resolveCompletionWithRetry,
   takePartialOutput,
 } from "./mobile-use/registry.js";
-export { createMobileUseExtension } from "./mobile-use/session.js";
+export { createMobileUseExtension, type MobileUseExtensionOptions } from "./mobile-use/session.js";

@@ -25,6 +25,8 @@ const ENV_KEYS = [
   "LUSOR_JUDGE_ASK_HUMAN",
   "LUSOR_JUDGE_SEND_CHECK",
   "LUSOR_JUDGE_SEND_EXTRACT",
+  "LUSOR_JEV_BASE_URL",
+  "LUSOR_JEV_API_KEY",
 ] as const;
 
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -345,6 +347,8 @@ describe("shadow judge teardown via forgetMechanicalRunners", () => {
       LUSOR_JUDGE_SEND_CHECK: "on",
       LUSOR_JUDGE_SEND_EXTRACT: "shadow",
     });
+    process.env.LUSOR_JEV_BASE_URL = "http://127.0.0.1:9";
+    process.env.LUSOR_JEV_API_KEY = "checker-configured";
 
     const tinyPng =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
