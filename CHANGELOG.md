@@ -4,6 +4,12 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.16 (2026-12-28)
+
+### Fixed
+
+- **iOS keyboard scroll clamping and occlusion guidance (`packages/local`, `apps/agent-service`).** Added in-memory iOS keyboard geometry (`iosKeyboardRect`, `iosFocusedEditableBottom`, `iosKeyboardGuard`) so downward scrolls shift above an active iPhone keyboard instead of tapping keys, matching Android `swipeOffKeyboard`, and documented keyboard occlusion in `apps/agent-service/skills/platform/ios.md`. [#171](https://github.com/lusor-ai/lusor/pull/171) by [@Adrian93Box](https://github.com/Adrian93Box).
+
 ## 0.7.15 (2026-12-28)
 
 ### Fixed
