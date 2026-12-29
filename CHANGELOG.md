@@ -4,6 +4,12 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.17 (2026-12-29)
+
+### Added
+
+- **Google Maps Android directions guide (`skills/google-maps`).** Added `skills/google-maps/references/android-directions.md` and linked it from `skills/google-maps/SKILL.md` to cover directions links, saved route options, transit trip checks, and multi-stop routes on Android, backed by a real-phone Android verification run. [#173](https://github.com/lusor-ai/lusor/pull/173) by [@Moinvyrn](https://github.com/Moinvyrn).
+
 ## 0.7.16 (2026-12-28)
 
 ### Fixed
