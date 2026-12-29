@@ -4,10 +4,15 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readClipboard, writeClipboard } from "../src/clipboard.js";
+import {
+  ANDROID_PERMISSION_PROMPT_PACKAGES,
+  androidPermissionPromptTypeError,
+  isAndroidPermissionPrompt,
+} from "../src/index.js";
 import type { ClipboardOutcome, OpenIntentOutcome, OpenIntentRequest } from "../src/device-driver.js";
 import { AdbDriver, parseAndroidWindowLockState } from "../src/drivers/adb.js";
 import { CLIP_HELPER_CLASS, CLIP_HELPER_DEX_SHA256 } from "../src/drivers/android-clip-helper/clip-helper-dex.js";
-import { parseUiautomatorXml, uiautomatorRotation } from "../src/drivers/uiautomator.js";
+import { activeWindowXml, parseUiautomatorXml, uiautomatorRotation } from "../src/drivers/uiautomator.js";
 import { CLIPBOARD_MAX_BYTES } from "../src/shortcuts.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lusor-adb-"));
@@ -361,6 +366,58 @@ describe("AdbDriver shell command failures", () => {
 });
 
 describe("AdbDriver capture", () => {
+  // Android lists a PopupWindow both above the activity and as a child of it.
+  const tree = (text: string, pkg = "demo.editor", rotation = 0) =>
+    `<hierarchy rotation="${rotation}"><node package="${pkg}" bounds="[0,0][300,300]" text="${text}" /></hierarchy>`;
+  const win = (id: number, layer: number, body: string, active = false, type = "TYPE_APPLICATION") =>
+    `<window id="${id}" layer="${layer}" active="${active}" type="${type}">${body}</window>`;
+
+  test("reads the active app's higher popup once and excludes unrelated windows", async () => {
+    const popup = win(12, 2, `<hierarchy rotation="1"><node package="demo.editor" bounds="[0,0][600,200]">`
+      + `<node text="Same as ID" clickable="true" bounds="[400,0][600,100]" />`
+      + `<node text="Set barcode value" clickable="true" bounds="[400,100][600,200]" />`
+      + `</node></hierarchy>`);
+    const children = popup
+      + win(15, 5, tree("Notification"), false, "TYPE_SYSTEM")
+      + win(14, 4, tree("Keyboard"), false, "TYPE_INPUT_METHOD")
+      + win(13, 3, tree("Other app", "other.app"))
+      + win(10, 0, tree("Lower layer"));
+    const xml = '<displays><display id="0">'
+      + win(16, 6, tree("Another instance of this app"))
+      + popup + win(11, 1, children + tree("Edit card", "demo.editor", 1), true)
+      + '</display><display id="1">' + win(20, 6, tree("Other display"), true) + '</display></displays>';
+    const { driver, readCalls } = makeArgvAdbStub("adb-popup",
+      `if [ "$4" = "wm" ]; then echo "Physical size: 360x720"; else echo '${xml}'; fi`);
+    const out = await driver.capture({ captureType: "state" });
+    if (!out.answered) throw new Error(out.error);
+    expect(out.reply.nodes?.map((n) => n.text).filter(Boolean)).toEqual(["Edit card", "Same as ID", "Set barcode value"]);
+    expect(out.reply.nodes?.map((n) => n.depth)).toEqual([0, 0, 1, 1]);
+    expect(out.reply.nodes?.[3]?.flags.clickable).toBe(true);
+    expect(out.reply.package_name).toBe("demo.editor");
+    expect(out.reply.screen_dimensions).toBe("720x360");
+    expect(readCalls()).toContainEqual(["-s", "emulator-5554", "exec-out", "uiautomator", "dump", "--windows", "/dev/tty"]);
+  });
+
+  test("accepts legacy single trees without treating incomplete or unknown window dumps as one tree", () => {
+    const single = tree("Editor");
+    expect(activeWindowXml(`<?xml version='1.0' ?>${single}UI hierchary dumped to: /dev/tty`)).toBe(single);
+    expect(activeWindowXml(single + tree("Unrelated"))).toBeUndefined();
+    expect(activeWindowXml(`<windows>${win(1, 0, single, true)}</windows>`)).toBeUndefined();
+    expect(activeWindowXml(`<displays><display id="0">${win(1, 0, single, true)}</display>`)).toBeUndefined();
+    const broken = win(1, 0, single, true).replace("<hierarchy rotation=\"0\">", "");
+    expect(activeWindowXml(`<displays><display id="0">${broken}</display></displays>`)).toBeUndefined();
+  });
+
+  test("uses the single-window dump when the window list has no active window", async () => {
+    const xml = '<displays><display id="0">' + win(10, 1, tree("Background")) + '</display></displays>';
+    const { driver } = makeArgvAdbStub("adb-no-active",
+      `if [ "$3" = "exec-out" ] && [ "$4" = "uiautomator" ]; then echo '${xml}'\n`
+      + `elif [ "$4" = "cat" ]; then echo '${tree("Focused")}'; fi`);
+    const out = await driver.capture({ captureType: "state" });
+    if (!out.answered) throw new Error(out.error);
+    expect(out.reply.nodes?.map((n) => n.text)).toEqual(["Focused"]);
+  });
+
   test("dumps a fallback tree to a fresh file on the phone and removes it", async () => {
     const oneLineAdb = join(dir, "adb-one-line");
     writeFileSync(oneLineAdb, `#!/bin/sh\necho "$*" >> "$0.log"\n`, { mode: 0o755 });
@@ -1318,5 +1375,96 @@ describe("argvLogScript", () => {
     expect([...recorded].sort((a, b) => sortKey(a).localeCompare(sortKey(b)))).toEqual(
       [...expected].sort((a, b) => sortKey(a).localeCompare(sortKey(b))),
     );
+  });
+});
+
+describe("Android permission-prompt untargeted typing guard", () => {
+  test("isAndroidPermissionPrompt matches all 4 packages case-insensitively, OEM GrantPermissionsActivity, and excludes com.termux", () => {
+    const packages = [
+      "com.google.android.permissioncontroller",
+      "com.android.permissioncontroller",
+      "com.google.android.packageinstaller",
+      "com.android.packageinstaller",
+    ];
+    expect(ANDROID_PERMISSION_PROMPT_PACKAGES.size).toBe(4);
+    for (const pkg of packages) {
+      expect(ANDROID_PERMISSION_PROMPT_PACKAGES.has(pkg)).toBe(true);
+      expect(isAndroidPermissionPrompt(pkg)).toBe(true);
+      expect(isAndroidPermissionPrompt(`  ${pkg.toUpperCase()}  `)).toBe(true);
+    }
+    expect(
+      isAndroidPermissionPrompt(
+        "com.lbe.security.miui",
+        "com.lbe.security.miui/com.android.packageinstaller.permission.ui.GrantPermissionsActivity",
+      ),
+    ).toBe(true);
+    expect(isAndroidPermissionPrompt("com.termux")).toBe(false);
+    expect(isAndroidPermissionPrompt("com.termux", "com.termux/.app.TermuxActivity")).toBe(false);
+  });
+
+  test("AdbDriver.guardUntargetedType refuses permission prompts and OEM GrantPermissionsActivity", async () => {
+    const cases = [
+      {
+        name: "adb-guard-google-perm",
+        pkg: "com.google.android.permissioncontroller",
+        line: "topResumedActivity=ActivityRecord{1 u0 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity t1}",
+      },
+      {
+        name: "adb-guard-aosp-perm",
+        pkg: "com.android.permissioncontroller",
+        line: "mResumedActivity: ActivityRecord{2 u0 com.android.permissioncontroller/.permission.ui.GrantPermissionsActivity t2}",
+      },
+      {
+        name: "adb-guard-google-installer",
+        pkg: "com.google.android.packageinstaller",
+        line: "topResumedActivity=ActivityRecord{3 u0 com.google.android.packageinstaller/com.android.packageinstaller.permission.ui.GrantPermissionsActivity t3}",
+      },
+      {
+        name: "adb-guard-aosp-installer",
+        pkg: "com.android.packageinstaller",
+        line: "topResumedActivity=ActivityRecord{4 u0 com.android.packageinstaller/.PackageInstallerActivity t4}",
+      },
+      {
+        name: "adb-guard-oem-grant",
+        pkg: "com.lbe.security.miui",
+        line: "topResumedActivity=ActivityRecord{5 u0 com.lbe.security.miui/com.android.packageinstaller.permission.ui.GrantPermissionsActivity t5}",
+      },
+    ];
+    for (const c of cases) {
+      const stub = makeArgvAdbStub(c.name, `printf '%s\\n' "${c.line}"`);
+      expect(await stub.driver.guardUntargetedType()).toEqual({
+        ok: false,
+        error: androidPermissionPromptTypeError(c.pkg),
+      });
+    }
+  });
+
+  test("AdbDriver.guardUntargetedType allows com.termux and fails open on empty or failing dumpsys", async () => {
+    const termux = makeArgvAdbStub(
+      "adb-guard-termux",
+      `printf 'topResumedActivity=ActivityRecord{6 u0 com.termux/.app.TermuxActivity t6}\\n'`,
+    );
+    expect(await termux.driver.guardUntargetedType()).toEqual({ ok: true });
+
+    const empty = makeArgvAdbStub("adb-guard-empty", "exit 0");
+    expect(await empty.driver.guardUntargetedType()).toEqual({ ok: true });
+
+    const failing = makeArgvAdbStub("adb-guard-fail", "echo 'dumpsys failed' >&2; exit 1");
+    expect(await failing.driver.guardUntargetedType()).toEqual({ ok: true });
+  });
+
+  test("AdbDriver.guardUntargetedType rethrows when caller signal is aborted and verb('type') stays zero extra dumpsys calls", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("caller aborted"));
+    const abortedStub = makeArgvAdbStub("adb-guard-aborted", "exit 0");
+    await expect(abortedStub.driver.guardUntargetedType(controller.signal)).rejects.toThrow("caller aborted");
+    expect(abortedStub.readCalls()).toEqual([]);
+
+    const typeStub = makeArgvAdbStub("adb-type-no-dumpsys", "exit 0");
+    expect(await typeStub.driver.dispatch({ verb: "type", params: { text: "hello" } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(typeStub.readCalls()).toEqual([["-s", "emulator-5554", "shell", "input", "text", "hello"]]);
   });
 });

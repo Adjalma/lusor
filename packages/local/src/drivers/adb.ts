@@ -9,7 +9,13 @@ import type {
   OpenIntentOutcome, OpenIntentRequest, RecorderOutcome, ScreenReadOutcome, ScreenshotOutcome, ScreenshotRequest, ShellOutcome,
   StreamFrameRequest, VaultCapability, VerbOutcome, VerbReply, VerbRequest,
 } from "../device-driver.js";
-import { ANDROID_FOREGROUND_COMMAND, foregroundActivity, foregroundPackage } from "../device-driver.js";
+import {
+  ANDROID_FOREGROUND_COMMAND,
+  androidPermissionPromptTypeError,
+  foregroundActivity,
+  foregroundPackage,
+  isAndroidPermissionPrompt,
+} from "../device-driver.js";
 import { boundedStreamPull, pinnedFileConfinement } from "../file-confinement.js";
 import { LAUNCHABLE_APPS_COMMAND } from "../launchable-apps.js";
 import {
@@ -19,7 +25,7 @@ import {
 import {
   CLIP_HELPER_CLASS, CLIP_HELPER_DEX_BASE64, CLIP_HELPER_DEX_SHA256,
 } from "./android-clip-helper/clip-helper-dex.js";
-import { parseUiautomatorXml, uiautomatorPackage, uiautomatorRotation, type ScreenSize } from "./uiautomator.js";
+import { activeWindowXml, parseUiautomatorXml, uiautomatorPackage, uiautomatorRotation, type ScreenSize } from "./uiautomator.js";
 import { benchTrace } from "../bench-trace.js";
 
 interface AdbResult {
@@ -66,6 +72,7 @@ const UNSUPPORTED_SWIPE_PARAMS = ["catch_after_ms", "catch_hold_ms", "catch_back
 const SLOW_DRAG_MS = 800;
 const DEVICE_DETAILS_TIMEOUT_MS = 2_500;
 const DEVICE_DETAILS_MAX_BYTES = 1024 * 1024;
+const UNTARGETED_TYPE_GUARD_TIMEOUT_MS = 3_000;
 /** Longer ASCII lines paste in one action instead of paying `input text`'s per-character cost. */
 const ASCII_PASTE_MIN_CHARS = 24;
 
@@ -655,10 +662,11 @@ export class AdbDriver implements DeviceDriver {
   }
 
   private async dumpXml(signal?: AbortSignal): Promise<string> {
-    const first = await this.adb(["exec-out", "uiautomator", "dump", "/dev/tty"], signal, CAPTURE_TIMEOUT_MS);
+    const first = await this.adb(["exec-out", "uiautomator", "dump", "--windows", "/dev/tty"], signal, CAPTURE_TIMEOUT_MS);
     const direct = first.stdout.toString("utf8");
-    const end = direct.lastIndexOf("</hierarchy>");
-    if (end >= 0) return direct.slice(direct.indexOf("<"), end + "</hierarchy>".length);
+    const selected = activeWindowXml(direct);
+    if (selected) return selected;
+    // Keep the file-based retry single-window. Never persist a multi-window dump.
     const notIdle = `${direct}\n${first.stderr}`.includes(NOT_IDLE);
     const dumpPath = `${pinnedFileConfinement.runtimeRoot}lusor-ui-${randomUUID()}.xml`;
     try {
@@ -796,6 +804,25 @@ export class AdbDriver implements DeviceDriver {
     const printed = (await this.adb(["shell", ANDROID_FOREGROUND_COMMAND], signal)).stdout.toString("utf8");
     const pkg = foregroundPackage(printed), activity = foregroundActivity(printed);
     return pkg ? { bundleId: pkg, name: "", ...(activity ? { activity } : {}) } : null;
+  }
+
+  // INVARIANT: Keep out of verb("type" | "type_secret") so targeted fill stays zero extra ADB calls.
+  async guardUntargetedType(signal?: AbortSignal): Promise<Step> {
+    if (signal?.aborted) throw signal.reason ?? new Error("aborted");
+    const timeout = AbortSignal.timeout(UNTARGETED_TYPE_GUARD_TIMEOUT_MS);
+    const guardSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    let front: ForegroundApp | ForegroundAppUnsupported | null;
+    try {
+      front = await this.foregroundApp(guardSignal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      return { ok: true };
+    }
+    if (signal?.aborted) throw signal.reason ?? new Error("aborted");
+    if (front && "bundleId" in front && isAndroidPermissionPrompt(front.bundleId, front.activity)) {
+      return { ok: false, error: androidPermissionPromptTypeError(front.bundleId) };
+    }
+    return { ok: true };
   }
 
   async channelShell(command: string, signal?: AbortSignal): Promise<ChannelShellOutcome> {
