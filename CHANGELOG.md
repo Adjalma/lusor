@@ -4,15 +4,21 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.27 (2026-12-29)
+
+### Added
+
+- **Live Android display size helper in Rust drivers (`crates/lusor-drivers`).** Added `ANDROID_DISPLAY_SIZE_COMMAND`, `parse_current_display_size`, `AdbClient::current_display_size` (reading the active default-display `cur=` dimensions in the current orientation with `wm_size` fallback), and the default `InteractBackend::current_screen_size` trait method so callers such as `phone-cli` can query live display bounds when no snapshot is active. [lusor-ai/phone-cli#19](https://github.com/lusor-ai/phone-cli/pull/19) by [@SakifAzwad](https://github.com/SakifAzwad); fixes [lusor-ai/phone-cli#16](https://github.com/lusor-ai/phone-cli/issues/16).
+
 ## 0.7.26 (2026-12-29)
 
 ### Changed
 
-- **Documentation changelog updates (`docs/changelog.mdx`, `docs/ko/changelog.mdx`).** Published the December 29, 2026 English and Korean changelog entries and cleaned up December 28 wording.
+- **Documentation changelog updates (`docs/changelog.mdx`, `docs/ko/changelog.mdx`).** Added the December 29, 2026 English and Korean changelog entries and refined December 28 wording.
 
 ### Fixed
 
-- **Cross-command snapshot verification and Android system-bar chrome filtering (`crates/lusor-drivers`).** Added `InteractEngine::begin_turn()` so warm daemon commands verify retained snapshots against the live screen before dispatching refs or selectors, and ignored transient unlabeled Android navigation and status bar background views that do not intersect the target element during snapshot continuity checks (`is_snapshot_continuous`). [lusor-ai/phone-cli#14](https://github.com/lusor-ai/phone-cli/pull/14) by [@juanjosezap](https://github.com/juanjosezap); reported in [lusor-ai/phone-cli#12](https://github.com/lusor-ai/phone-cli/issues/12) by [@juanjosezap](https://github.com/juanjosezap).
+- **Cross-command snapshot verification hook and Android system-bar chrome filtering (`crates/lusor-drivers`).** Added `InteractEngine::begin_turn()` in `crates/lusor-drivers` so callers such as warm `phone-cli` daemon sessions can mark retained snapshots unverified before dispatching refs or selectors, and ignored transient unlabeled Android navigation and status bar background views that do not intersect the target element during snapshot continuity checks (`is_snapshot_continuous`). [lusor-ai/phone-cli#14](https://github.com/lusor-ai/phone-cli/pull/14) by [@juanjosezap](https://github.com/juanjosezap); reported in [lusor-ai/phone-cli#12](https://github.com/lusor-ai/phone-cli/issues/12) by [@juanjosezap](https://github.com/juanjosezap).
 - **Long Android `adb input text` chunking (`crates/lusor-drivers`).** Chunked ASCII `input text` calls in `encode_adb_text_args` (`adb.rs`) to at most 50 characters (`MAX_INPUT_TEXT_CHARS`) per call so long text inputs stay within Android's `InputDispatcher` window and do not drop trailing characters. [lusor-ai/phone-cli#15](https://github.com/lusor-ai/phone-cli/pull/15) by [@juanjosezap](https://github.com/juanjosezap); reported in [lusor-ai/phone-cli#13](https://github.com/lusor-ai/phone-cli/issues/13) by [@juanjosezap](https://github.com/juanjosezap).
 
 ## 0.7.25 (2026-12-29)
