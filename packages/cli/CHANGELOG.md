@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.11] (2026-12-29)
+
+### Added
+
+- **Opt-in Android input check in `lusor doctor`.** Added `--check-input` to probe `input keyevent 0` and print remediation steps when an OEM device blocks `INJECT_EVENTS`. Default `lusor doctor` runs still send no device input. [#175](https://github.com/lusor-ai/lusor/pull/175) by [@jzx-bit](https://github.com/jzx-bit); fixes [#165](https://github.com/lusor-ai/lusor/issues/165) reported by [@juanjosezap](https://github.com/juanjosezap).
+- **iOS WebDriverAgent URL opening.** Wired `WdaDriver.openIntent` to `POST /inputs/open_url` so local iPhones and iOS Simulators open `http://` and `https://` web addresses directly. [#180](https://github.com/lusor-ai/lusor/pull/180) by [@rohitsux](https://github.com/rohitsux).
+- **Fast synthesized iOS typing and host-side skill preload.** Wired `WdaDriver` to send `700` characters per second by default on `/inputs/type` (overridable via `LUSOR_IOS_TYPING_SPEED`, keeping `/inputs/secret` at the default cadence) and preloaded matching installed `SKILL.md` files into initial screens under `APP SKILL ALREADY LOADED`. [#174](https://github.com/lusor-ai/lusor/pull/174) by [@leonhelfinger](https://github.com/leonhelfinger).
+
+### Security
+
+- **Android permission-prompt guard on bare untargeted typing.** Refused bare untargeted Android `type` and `fill` calls when an Android system permission controller, package installer, or `GrantPermissions` dialog is in front so blind typing cannot accept a permission dialog. Targeted `fill` keeps zero extra device calls and normal apps continue working unchanged. Reported by [@juanjosezap](https://github.com/juanjosezap).
+
+### Fixed
+
+- **Attached Android popup windows in `uiautomator` dumps.** Queried `uiautomator dump --windows` and merged higher-layer application popups on display 0 so dropdowns and popup menus appear in local accessibility trees, falling back to single-window dumps on older Android builds. [#176](https://github.com/lusor-ai/lusor/pull/176) by [@jzx-bit](https://github.com/jzx-bit); fixes [#164](https://github.com/lusor-ai/lusor/issues/164) reported by [@Sohaibasif8532](https://github.com/Sohaibasif8532).
+- **Short Korean, Chinese, and Japanese labels in scrape markdown.** Exempted 1 and 2 character Hangul, Han, Hiragana, and Katakana labels from `rowIcon` filtering in `pageMarkdown` while keeping icon font glyphs and bullets filtered out. [#183](https://github.com/lusor-ai/lusor/pull/183) by [@dudco](https://github.com/dudco); fixes [#182](https://github.com/lusor-ai/lusor/issues/182).
+- **Korean number units in verified JSON scrapes.** Taught `ShownNumbers` to read `천`, `만`, `천만`, `억`, and `천억` units, decreasing-unit compounds, and leading negatives with exact decimal exponent scaling so `verifiedJson` keeps valid extracted numbers. [#184](https://github.com/lusor-ai/lusor/pull/184) by [@dudco](https://github.com/dudco); fixes [#181](https://github.com/lusor-ai/lusor/issues/181).
+- **Screen-checker fallback validation and CLI archive hygiene.** Required primary screen-checker replies to pass caller-level answer validation before skipping fallback, hardened skill tarball PAX extraction ([#142](https://github.com/lusor-ai/lusor/pull/142) by [@BoutaharYouness](https://github.com/BoutaharYouness)), and fixed `adb` screenshot error reporting and `lusor doctor` edge cases ([#160](https://github.com/lusor-ai/lusor/pull/160), [#171](https://github.com/lusor-ai/lusor/pull/171) by [@Adrian93Box](https://github.com/Adrian93Box); [#166](https://github.com/lusor-ai/lusor/pull/166), [#170](https://github.com/lusor-ai/lusor/pull/170) by [@juanjosezap](https://github.com/juanjosezap)).
+
 ## [0.2.10] (2026-12-26)
 
 ### Breaking Changes

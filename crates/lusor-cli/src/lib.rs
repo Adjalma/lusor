@@ -329,8 +329,8 @@ mod tests {
     }
 
     #[test]
-    fn version_is_0_2_10() {
-        assert_eq!(VERSION, "0.2.10");
+    fn version_is_0_2_11() {
+        assert_eq!(VERSION, "0.2.11");
         assert_eq!(run(&["--version".to_string()]), EXIT_OK);
         assert_eq!(run(&["-V".to_string()]), EXIT_OK);
     }

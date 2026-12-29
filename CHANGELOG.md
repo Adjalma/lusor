@@ -4,15 +4,22 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.22 (2026-12-29)
+
+### Changed
+
+- **Lusor CLI `0.2.11` (`packages/cli`, `crates/lusor-cli`).** Bumped `lusor-ai` (npm) and `lusor-cli` to `0.2.11`, shipping the Android permission-prompt typing guard, `lusor doctor --check-input`, Android `uiautomator dump --windows` popup capture, iOS WDA `POST /inputs/open_url`, fast synthesized iOS typing, host-side app skill preloading, and Korean/CJK scrape fixes in the npm CLI package.
+
 ## 0.7.21 (2026-12-29)
 
 ### Added
 
 - **iOS WebDriverAgent URL opening (`apps/ios-wda`, `crates/lusor-ios-runner`, `packages/local`).** Added `POST /inputs/open_url` to the iOS WebDriverAgent runner and `lusor-ios-runner` (allowing `http://` and `https://` URLs with strict host, bracketed IPv6, and port validation, direct launch without Siri fallback, redacted verbose logs, and scheme-plus-host responses) and wired `WdaDriver.openIntent` to open web addresses on local iPhones and iOS Simulators. [#180](https://github.com/lusor-ai/lusor/pull/180) by [@rohitsux](https://github.com/rohitsux).
+- **Omarchy 4.5/4.6+ plugin (`integrations/omarchy`).** Added the MIT-licensed Lusor Phones bar-widget and keyboard-navigable panel plugin (`io.github.lusor-ai.lusor-phones`) with local device discovery, optional Lusor Cloud device listing over hardened `curl` with redirect and `.curlrc` isolation, and per-device quick actions.
 
 ### Fixed
 
-- **Android open dropdown and popup capture in Rust drivers (`crates/lusor-drivers`, `crates/lusor-cli`).** Updated `dump_ui_xml` to query `uiautomator dump --windows /dev/tty` and merge active-window application popups on display 0 so open dropdown menus appear in Rust CLI snapshots, falling back to plain `uiautomator dump /dev/tty` on older Android builds. [lusor-ai/phone-cli#10](https://github.com/lusor-ai/phone-cli/pull/10) by [@juanjosezap](https://github.com/juanjosezap).
+- **Android open dropdown and popup capture in Rust drivers (`crates/lusor-drivers`, `crates/lusor-cli`).** Updated `dump_ui_xml` to query `uiautomator dump --windows /dev/tty` and merge active-window application popups on display 0 so open dropdown menus appear in Rust CLI snapshots, falling back to plain `uiautomator dump` when a window dump has no usable active window. [lusor-ai/phone-cli#10](https://github.com/lusor-ai/phone-cli/pull/10) by [@juanjosezap](https://github.com/juanjosezap).
 - **Short Korean, Chinese, and Japanese labels in scrape markdown (`apps/agent-service`).** Exempted 1 and 2 character Hangul, Han, Hiragana, and Katakana labels from `rowIcon` filtering in `pageMarkdown` so real CJK labels and tabs stay in markdown output while icon font glyphs and bullets remain filtered out. [#183](https://github.com/lusor-ai/lusor/pull/183) by [@dudco](https://github.com/dudco); fixes [#182](https://github.com/lusor-ai/lusor/issues/182).
 - **Korean number units in verified JSON scrapes (`packages/local`, `apps/agent-service`).** Taught `ShownNumbers` to read Korean unit suffixes (`천`, `만`, `천만`, `억`, `천억`), decreasing-unit compounds (`3만 5천원`, `1억 2,000만원`), and leading negatives with exact decimal exponent scaling so `verifiedJson` keeps valid extracted numbers. [#184](https://github.com/lusor-ai/lusor/pull/184) by [@dudco](https://github.com/dudco); fixes [#181](https://github.com/lusor-ai/lusor/issues/181).
 
