@@ -19,6 +19,7 @@ idevice = { version = "=0.1.69", default-features = false, features = [
   "pair",
   "core_device_proxy",
   "core_device",
+  "installation_proxy",
   "diagnostics_relay",
   "mobile_image_mounter",
   "display_stream",

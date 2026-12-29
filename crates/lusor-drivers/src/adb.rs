@@ -1302,6 +1302,24 @@ pub fn resolve_android_app_alias(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Returns `true` when `pm path <pkg>` stdout reports at least one installed APK path.
+#[must_use]
+pub fn parse_pm_path_installed(stdout: &str) -> bool {
+    stdout.lines().any(|line| {
+        line.trim()
+            .strip_prefix("package:")
+            .is_some_and(|path| !path.trim().is_empty())
+    })
+}
+
+/// Returns `true` when `adb uninstall` or `pm uninstall` output reports `Success`.
+#[must_use]
+pub fn parse_pm_uninstall_succeeded(stdout: &str) -> bool {
+    stdout
+        .lines()
+        .any(|line| line.trim().eq_ignore_ascii_case("success"))
+}
+
 /// Parses the resolved `package/activity` line returned by `cmd package resolve-activity --brief`.
 #[must_use]
 pub fn parse_resolved_launcher_activity(stdout: &str, expected_pkg: &str) -> Option<String> {
@@ -2074,6 +2092,100 @@ impl AdbClient {
         validate_package_name(package)?;
         self.run_shell_checked(&["am", "force-stop", package], "shell am force-stop")?;
         Ok(())
+    }
+
+    /// Checks whether an Android package is installed via language-independent `pm path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdbError::InvalidInput`] for an invalid package name, or an [`AdbError`]
+    /// if `adb` fails with a transport or shell error.
+    pub fn is_package_installed(&self, package: &str) -> Result<bool, AdbError> {
+        validate_package_name(package)?;
+        let output = self.run_raw(&["shell", "pm", "path", package], "shell pm path")?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if parse_pm_path_installed(&stdout) {
+            return Ok(true);
+        }
+        let combined = format!("{stdout}\n{stderr}");
+        let has_transport_err = !stderr.trim().is_empty()
+            || has_android_shell_error(&combined)
+            || combined.to_ascii_lowercase().contains("error:");
+        if has_transport_err {
+            return Err(AdbError::CommandFailed {
+                command: "shell pm path".to_string(),
+                code: output.status.code(),
+                detail: adb_failure_reason(&stdout, &stderr, output.status.code()),
+            });
+        }
+        if output.status.success() || output.status.code() == Some(1) {
+            return Ok(false);
+        }
+        Err(AdbError::CommandFailed {
+            command: "shell pm path".to_string(),
+            code: output.status.code(),
+            detail: adb_failure_reason(&stdout, &stderr, output.status.code()),
+        })
+    }
+
+    /// Opens Android Settings App Info for `package` via `APPLICATION_DETAILS_SETTINGS`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdbError::InvalidInput`] for an invalid package name, or an [`AdbError`]
+    /// if `am start` fails.
+    pub fn open_app_info(&self, package: &str) -> Result<(), AdbError> {
+        validate_package_name(package)?;
+        let data_uri = format!("package:{package}");
+        self.run_shell_checked(
+            &[
+                "am",
+                "start",
+                "-W",
+                "-a",
+                "android.settings.APPLICATION_DETAILS_SETTINGS",
+                "-d",
+                &data_uri,
+            ],
+            "shell am start app-info",
+        )?;
+        Ok(())
+    }
+
+    /// Uninstalls an Android package directly via `adb uninstall` (falling back to
+    /// `pm uninstall --user 0` when needed).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdbError::InvalidInput`] for an invalid package name or
+    /// [`AdbError::CommandFailed`] if uninstallation fails.
+    pub fn uninstall_package(&self, package: &str) -> Result<(), AdbError> {
+        validate_package_name(package)?;
+        let output = self.run_raw(&["uninstall", package], "uninstall")?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if output.status.success() && parse_pm_uninstall_succeeded(&stdout) {
+            return Ok(());
+        }
+        let primary_detail = adb_failure_reason(&stdout, &stderr, output.status.code());
+
+        let user_out = self.run_raw(
+            &["shell", "pm", "uninstall", "--user", "0", package],
+            "shell pm uninstall",
+        )?;
+        let user_stdout = String::from_utf8_lossy(&user_out.stdout);
+        let user_stderr = String::from_utf8_lossy(&user_out.stderr);
+        if user_out.status.success() && parse_pm_uninstall_succeeded(&user_stdout) {
+            return Ok(());
+        }
+        let fallback_detail =
+            adb_failure_reason(&user_stdout, &user_stderr, user_out.status.code());
+        Err(AdbError::CommandFailed {
+            command: "uninstall".to_string(),
+            code: user_out.status.code().or_else(|| output.status.code()),
+            detail: format!("{primary_detail}; pm uninstall --user 0: {fallback_detail}"),
+        })
     }
 
     /// Creates an `adb forward` port mapping and returns trimmed stdout.
@@ -4253,5 +4365,101 @@ exit 0"#,
             "text must not run dumpsys: {logged}"
         );
         assert!(logged.contains("input text hello%sworld"));
+    }
+
+    #[test]
+    fn parses_pm_path_and_uninstall_outputs() {
+        assert!(parse_pm_path_installed(
+            "package:/data/app/~~abc/com.anthropic.claude-xyz/base.apk\n"
+        ));
+        assert!(parse_pm_path_installed(
+            "package:/data/app/base.apk\npackage:/data/app/split_config.arm64_v8a.apk\n"
+        ));
+        assert!(!parse_pm_path_installed(""));
+        assert!(!parse_pm_path_installed("package:\n"));
+        assert!(!parse_pm_path_installed("error: device offline\n"));
+
+        assert!(parse_pm_uninstall_succeeded("Success\n"));
+        assert!(parse_pm_uninstall_succeeded("  success \r\n"));
+        assert!(!parse_pm_uninstall_succeeded(
+            "Failure [DELETE_FAILED_INTERNAL_ERROR]\n"
+        ));
+        assert!(!parse_pm_uninstall_succeeded(""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adb_package_presence_app_info_and_uninstall_pass_exact_package() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = |name: &str| {
+            let p = tmp.path().join(name);
+            std::fs::create_dir_all(&p).expect("mkdir");
+            p
+        };
+
+        let installed_log = tmp.path().join("installed.log");
+        let installed_stub = write_stub_adb(
+            &dir("installed"),
+            &format!(
+                "printf '%s\\n' \"$*\" >> \"{}\"\nprintf 'package:/data/app/com.anthropic.claude/base.apk\\n'\nexit 0",
+                installed_log.display()
+            ),
+        );
+        let client = AdbClient::new("emu-1").with_adb_path(installed_stub.display().to_string());
+        assert!(client
+            .is_package_installed("com.anthropic.claude")
+            .expect("installed check"));
+        let logged = std::fs::read_to_string(&installed_log).expect("read log");
+        assert!(logged.contains("-s emu-1 shell pm path com.anthropic.claude"));
+
+        let missing_stub = write_stub_adb(&dir("missing"), "exit 1");
+        let missing_client =
+            AdbClient::new("emu-1").with_adb_path(missing_stub.display().to_string());
+        assert!(!missing_client
+            .is_package_installed("com.anthropic.claude")
+            .expect("missing exit 1 should be false"));
+
+        let err_stub = write_stub_adb(&dir("err"), "printf 'error: device offline\\n' >&2\nexit 1");
+        let err_client = AdbClient::new("emu-1").with_adb_path(err_stub.display().to_string());
+        assert!(matches!(
+            err_client.is_package_installed("com.anthropic.claude"),
+            Err(AdbError::CommandFailed { .. })
+        ));
+
+        let info_log = tmp.path().join("info.log");
+        let info_stub = write_stub_adb(
+            &dir("info"),
+            &format!(
+                "printf '%s\\n' \"$*\" >> \"{}\"\nprintf 'Starting: Intent\\n'\nexit 0",
+                info_log.display()
+            ),
+        );
+        let info_client = AdbClient::new("emu-1").with_adb_path(info_stub.display().to_string());
+        info_client
+            .open_app_info("com.anthropic.claude")
+            .expect("open app info");
+        let info_logged = std::fs::read_to_string(&info_log).expect("read info log");
+        assert!(info_logged.contains(
+            "am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.anthropic.claude"
+        ));
+
+        let uninstall_log = tmp.path().join("uninstall.log");
+        let uninstall_stub = write_stub_adb(
+            &dir("uninstall"),
+            &format!(
+                "printf '%s\\n' \"$*\" >> \"{}\"\nif [ \"$3\" = \"uninstall\" ]; then\n  printf 'Failure [DELETE_FAILED_INTERNAL_ERROR]\\n'\n  exit 1\nfi\nprintf 'Success\\n'\nexit 0",
+                uninstall_log.display()
+            ),
+        );
+        let uninstall_client =
+            AdbClient::new("emu-1").with_adb_path(uninstall_stub.display().to_string());
+        uninstall_client
+            .uninstall_package("com.anthropic.claude")
+            .expect("fallback pm uninstall --user 0 succeeds");
+        let uninstall_logged = std::fs::read_to_string(&uninstall_log).expect("read uninstall log");
+        assert!(uninstall_logged.contains("-s emu-1 uninstall com.anthropic.claude"));
+        assert!(
+            uninstall_logged.contains("-s emu-1 shell pm uninstall --user 0 com.anthropic.claude")
+        );
     }
 }

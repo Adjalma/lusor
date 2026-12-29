@@ -44,10 +44,12 @@ use std::time::{Duration, Instant};
 
 use idevice::pairing_file::PairingFile;
 use idevice::services::core_device::{
-    ImageFormat, IndigoHidClient, ScreenCaptureServiceClient, UniversalHidServiceClient,
+    AppServiceClient, ImageFormat, IndigoHidClient, ScreenCaptureServiceClient,
+    UniversalHidServiceClient,
 };
 use idevice::services::core_device_proxy::CoreDeviceProxy;
 use idevice::services::diagnostics_relay::DiagnosticsRelayClient;
+use idevice::services::installation_proxy::InstallationProxyClient;
 use idevice::services::lockdown::LockdownClient;
 use idevice::services::rsd::RsdHandshake;
 use idevice::tcp::handle::{AckProbe, AdapterHandle};
@@ -1766,6 +1768,151 @@ pub fn check_kill_bundle_id(bundle_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Reject malformed bundle IDs and Apple or Lusor driver bundles from uninstallation.
+pub fn check_uninstall_bundle_id(bundle_id: &str) -> Result<()> {
+    check_bundle_id(bundle_id)?;
+    if bundle_id.starts_with("ai.lusor.driver") || bundle_id.starts_with("com.apple.") {
+        return Err(Error::new(
+            "denied_by_policy",
+            format!("uninstall of protected bundle '{bundle_id}'"),
+        ));
+    }
+    Ok(())
+}
+
+/// Installed app metadata returned by `installation_proxy` or CoreDevice `AppService`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledApp {
+    /// Bundle identifier (for example `com.anthropic.claude`).
+    pub bundle_id: String,
+    /// Display or bundle names reported by the device (`CFBundleDisplayName`, `CFBundleName`,
+    /// or CoreDevice `name`).
+    pub display_names: Vec<String>,
+}
+
+fn installed_apps_from_proxy_map(
+    apps: std::collections::HashMap<String, plist::Value>,
+) -> Vec<InstalledApp> {
+    let mut out = Vec::with_capacity(apps.len());
+    for (bundle_id, info) in apps {
+        let mut display_names = Vec::new();
+        if let Some(dict) = info.as_dictionary() {
+            for key in ["CFBundleDisplayName", "CFBundleName"] {
+                if let Some(name) = dict.get(key).and_then(plist::Value::as_string) {
+                    let trimmed = name.trim();
+                    if !trimmed.is_empty() && !display_names.iter().any(|n| n == trimmed) {
+                        display_names.push(trimmed.to_string());
+                    }
+                }
+            }
+        }
+        out.push(InstalledApp {
+            bundle_id,
+            display_names,
+        });
+    }
+    out
+}
+
+async fn list_installed_apps_rsd((tcp, hs): &mut Conn) -> Result<Vec<InstalledApp>> {
+    let proxy_err = match InstallationProxyClient::connect_rsd(tcp, hs).await {
+        Ok(mut client) => match client.get_apps(Some("Any"), None).await {
+            Ok(apps) => return Ok(installed_apps_from_proxy_map(apps)),
+            Err(err) => Some(err),
+        },
+        Err(err) => Some(err),
+    };
+
+    let mut app_service = AppServiceClient::<Box<dyn ReadWrite>>::connect_rsd(tcp, hs)
+        .await
+        .map_err(|err| {
+            let proxy_note = proxy_err
+                .as_ref()
+                .map_or(String::new(), |p| format!(" (installation_proxy: {p:?})"));
+            Error::new(
+                "transport",
+                format!("app_service connect: {err:?}{proxy_note}"),
+            )
+        })?;
+    let apps = app_service
+        .list_apps(true, true, true, false, false)
+        .await
+        .map_err(tx("list_apps"))?;
+    Ok(apps
+        .into_iter()
+        .map(|app| {
+            let trimmed = app.name.trim();
+            let display_names = if trimmed.is_empty() {
+                Vec::new()
+            } else {
+                vec![trimmed.to_string()]
+            };
+            InstalledApp {
+                bundle_id: app.bundle_identifier,
+                display_names,
+            }
+        })
+        .collect())
+}
+
+async fn check_app_installed_rsd((tcp, hs): &mut Conn, bundle_id: &str) -> Result<bool> {
+    let proxy_err = match InstallationProxyClient::connect_rsd(tcp, hs).await {
+        Ok(mut client) => {
+            match client
+                .get_apps(Some("Any"), Some(vec![bundle_id.to_string()]))
+                .await
+            {
+                Ok(apps) => return Ok(apps.contains_key(bundle_id)),
+                Err(err) => Some(err),
+            }
+        }
+        Err(err) => Some(err),
+    };
+
+    let mut app_service = AppServiceClient::<Box<dyn ReadWrite>>::connect_rsd(tcp, hs)
+        .await
+        .map_err(|err| {
+            let proxy_note = proxy_err
+                .as_ref()
+                .map_or(String::new(), |p| format!(" (installation_proxy: {p:?})"));
+            Error::new(
+                "transport",
+                format!("app_service connect: {err:?}{proxy_note}"),
+            )
+        })?;
+    let apps = app_service
+        .list_apps(true, true, true, false, false)
+        .await
+        .map_err(tx("list_apps"))?;
+    Ok(apps.iter().any(|app| app.bundle_identifier == bundle_id))
+}
+
+async fn uninstall_app_rsd((tcp, hs): &mut Conn, bundle_id: &str) -> Result<()> {
+    let proxy_err = match InstallationProxyClient::connect_rsd(tcp, hs).await {
+        Ok(mut client) => match client.uninstall(bundle_id, None).await {
+            Ok(()) => return Ok(()),
+            Err(err) => Some(err),
+        },
+        Err(err) => Some(err),
+    };
+
+    let mut app_service = AppServiceClient::<Box<dyn ReadWrite>>::connect_rsd(tcp, hs)
+        .await
+        .map_err(|err| {
+            let proxy_note = proxy_err
+                .as_ref()
+                .map_or(String::new(), |p| format!(" (installation_proxy: {p:?})"));
+            Error::new(
+                "transport",
+                format!("app_service connect: {err:?}{proxy_note}"),
+            )
+        })?;
+    app_service
+        .uninstall_app(bundle_id)
+        .await
+        .map_err(tx("uninstall_app"))
+}
+
 /// Stop an app on an already paired USB phone without opening a display session.
 /// The developer services must already be available. `None` means the app was not running.
 pub async fn kill_usb_app(udid: Option<&str>, bundle_id: &str) -> Result<Option<u32>> {
@@ -2368,6 +2515,53 @@ impl Session {
             self.front.killed(pid);
         }
         Ok(pid)
+    }
+
+    /// Lists installed apps (bundle identifiers and display names) on the device.
+    ///
+    /// Queries `installation_proxy` over RSD first and falls back to CoreDevice
+    /// `AppServiceClient::list_apps` if `installation_proxy` is unavailable.
+    pub async fn list_installed_apps(&mut self) -> Result<Vec<InstalledApp>> {
+        guarded(
+            &mut self.conn,
+            &mut self.poisoned,
+            "list_installed_apps",
+            VERB_TIMEOUT,
+            async |conn| list_installed_apps_rsd(conn).await,
+        )
+        .await
+    }
+
+    /// Returns `true` when `bundle_id` is currently installed on the device.
+    ///
+    /// Queries `installation_proxy` over RSD first (single-bundle lookup) and falls back
+    /// to CoreDevice `AppServiceClient::list_apps` if `installation_proxy` is unavailable.
+    pub async fn is_app_installed(&mut self, bundle_id: &str) -> Result<bool> {
+        check_bundle_id(bundle_id)?;
+        guarded(
+            &mut self.conn,
+            &mut self.poisoned,
+            "is_app_installed",
+            VERB_TIMEOUT,
+            async |conn| check_app_installed_rsd(conn, bundle_id).await,
+        )
+        .await
+    }
+
+    /// Uninstalls a removable user app by bundle ID via `installation_proxy` over RSD,
+    /// falling back to CoreDevice `AppServiceClient::uninstall_app`.
+    ///
+    /// Refuses protected Apple system bundles and `ai.lusor.driver*`.
+    pub async fn uninstall_app(&mut self, bundle_id: &str) -> Result<()> {
+        check_uninstall_bundle_id(bundle_id)?;
+        guarded(
+            &mut self.conn,
+            &mut self.poisoned,
+            "uninstall_app",
+            VERB_TIMEOUT,
+            async |conn| uninstall_app_rsd(conn, bundle_id).await,
+        )
+        .await
     }
 
     /// Read the general pasteboard text without bringing any app to the front.
@@ -3456,5 +3650,77 @@ mod tests {
         assert!(!doctor::DOCTOR_EMPTY_SUMMARY.contains("ConnectOptions::network"));
         assert!(doctor::DOCTOR_EMPTY_SUMMARY.contains("pair-remote"));
         assert!(doctor::DOCTOR_EMPTY_SUMMARY.contains("--ios-host"));
+    }
+
+    #[test]
+    fn check_uninstall_bundle_id_allows_third_party_and_blocks_protected() {
+        assert!(check_uninstall_bundle_id("com.anthropic.claude").is_ok());
+        assert_eq!(
+            check_uninstall_bundle_id("com.apple.Preferences")
+                .expect_err("Apple bundle must be denied")
+                .code,
+            "denied_by_policy"
+        );
+        assert_eq!(
+            check_uninstall_bundle_id("ai.lusor.driver.xctrunner")
+                .expect_err("driver bundle must be denied")
+                .code,
+            "denied_by_policy"
+        );
+        assert_eq!(
+            check_uninstall_bundle_id("bad bundle id")
+                .expect_err("invalid bundle must be rejected")
+                .code,
+            "bad_request"
+        );
+    }
+
+    #[test]
+    fn installed_apps_from_proxy_map_extracts_display_and_bundle_names() {
+        let mut claude_dict = plist::Dictionary::new();
+        claude_dict.insert(
+            "CFBundleDisplayName".to_string(),
+            plist::Value::String("Claude".to_string()),
+        );
+        claude_dict.insert(
+            "CFBundleName".to_string(),
+            plist::Value::String("Claude".to_string()),
+        );
+
+        let mut other_dict = plist::Dictionary::new();
+        other_dict.insert(
+            "CFBundleDisplayName".to_string(),
+            plist::Value::String("Claude".to_string()),
+        );
+        other_dict.insert(
+            "CFBundleName".to_string(),
+            plist::Value::String("FakeClaude".to_string()),
+        );
+
+        let mut map = std::collections::HashMap::new();
+        map.insert(
+            "com.anthropic.claude".to_string(),
+            plist::Value::Dictionary(claude_dict),
+        );
+        map.insert(
+            "com.example.fakeclaude".to_string(),
+            plist::Value::Dictionary(other_dict),
+        );
+
+        let mut apps = installed_apps_from_proxy_map(map);
+        apps.sort_by(|a, b| a.bundle_id.cmp(&b.bundle_id));
+        assert_eq!(
+            apps,
+            vec![
+                InstalledApp {
+                    bundle_id: "com.anthropic.claude".to_string(),
+                    display_names: vec!["Claude".to_string()],
+                },
+                InstalledApp {
+                    bundle_id: "com.example.fakeclaude".to_string(),
+                    display_names: vec!["Claude".to_string(), "FakeClaude".to_string()],
+                },
+            ]
+        );
     }
 }

@@ -4,6 +4,20 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.23 (2026-12-29)
+
+### Added
+
+- **App install check and uninstall helpers in Rust drivers (`crates/lusor-drivers`, `crates/lusor-ios-native`).** Added Android package check, app-info, and uninstall helpers (`adb.rs`), iOS WebDriverAgent app-state and removal helpers (`wda.rs`), and native iOS installed-app inventory and uninstall methods (`InstalledApp`, `list_installed_apps`, `is_app_installed`, `uninstall_app`) in `lusor-ios-native`.
+
+### Changed
+
+- **Consolidated Omarchy plugin (`NOTICE`).** Removed the duplicate `integrations/omarchy/` (`omarchy-lusor-phones`) plugin from this repository in favor of the standalone `phone-cli` Omarchy plugin (`github.com/lusor-ai/omarchy-phone-cli`).
+
+### Fixed
+
+- **iOS chunked typing retry duplication (`apps/agent-service`).** Tracked completed chunks on failed chunked iOS `type` calls (`dispatch.ts`) and restricted `no HID key mapping` punctuation-folding retries (`ios.ts`) to zero-completed-chunk failures so a later chunk refusal stops with exact progress instead of replaying and duplicating already-typed chunks. [#190](https://github.com/lusor-ai/lusor/pull/190) by [@justhamzashahid](https://github.com/justhamzashahid).
+
 ## 0.7.22 (2026-12-29)
 
 ### Changed
