@@ -2676,7 +2676,7 @@ mod tests {
             r#"#!/bin/sh
 printf '%s\n' "$*" >> "{log}"
 case "$*" in
-  *"exec-out uiautomator dump /dev/tty"*)
+  *"exec-out uiautomator dump --windows /dev/tty"*)
     printf '%s' '{xml}'
     exit 0
     ;;
