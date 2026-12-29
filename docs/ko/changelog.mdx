@@ -4,28 +4,50 @@ description: "Lusor 앱, API, Lusor Phone, Lusor Mac 앱의 새로운 기능과 
 rss: true
 ---
 
-<Update label="2026년 12월 28일" description="12월 28일" tags={["Cloud Phones", "Agents", "MCP", "Billing", "Android", "iOS"]} rss={{ title: "2026년 12월 28일", description: "Lusor Cloud가 iOS 및 Android 실행에 자동 네이티브 스크린샷 및 시각 화면 폴백을 추가하고, 페어링된 iPhone 안정성과 웹 대시보드 설정 안내를 개선했으며, 신규 Cloud iPhone 요금을 월간 결제 시 월 $80 또는 연간 결제 시 월 $65(연 $780)로 업데이트하고, 결제 요약 및 MCP 크레딧 안내를 명확히 했습니다.", date: "2026-12-28" }}>
+<Update label="2026년 12월 29일" description="12월 29일" tags={["CLI", "iOS", "Android", "Pi", "Skills", "Community"]} rss={{ title: "2026년 12월 29일", description: "lusor-ai 0.2.11과 오픈소스 Lusor v0.7.17~v0.7.25에 고속 iOS 텍스트 입력, 호스트 측 앱 스킬 사전 로드, iOS WebDriverAgent URL 열기, 펼친 듀얼 디스플레이 iPhone 지원, Android 팝업 캡처 및 권한 프롬프트 입력 보호, 한국어 및 CJK 스크래핑 수정, 검증된 Google Maps Android 가이드, @lusor/pi-phone-use 0.5.3, phone-cli v0.7.1이 포함되었습니다.", date: "2026-12-29" }}>
+## `lusor-ai` `0.2.11` 및 오픈소스 Lusor `v0.7.17`~`v0.7.25`
+
+**npm의 `lusor-ai` `0.2.11`과 `lusor-ai/lusor` `v0.7.17`~`v0.7.25`에 고속 로컬 iOS 입력, iOS WebDriverAgent 및 듀얼 디스플레이 수정, Android 팝업 캡처, 안전한 비타겟 입력 보호, 한국어 및 CJK 스크래핑 개선이 포함되었습니다.**
+
+- **고속 iOS 입력, 앱 스킬 사전 로드, `phone_goto`.** 로컬 iOS 실행은 이제 일반 텍스트를 기본적으로 초당 700자로 입력합니다. `LUSOR_IOS_TYPING_SPEED`에 최대 2000까지의 양의 정수를 지정해 속도를 조절할 수 있으며, `0`, `false`, `off`를 설정하면 WebDriverAgent 기본값인 초당 60자로 복원됩니다. 시크릿 입력은 기존 기본 속도를 유지합니다. 첫 화면 읽기가 성공하면 설치된 일치 `SKILL.md`를 초기 화면에 사전 로드하고, `phone_goto` 폴링을 조기 종료하며 제한된 스크롤과 후보 행 오류를 제공합니다. 코드 모드 스크립트에서 `phone.wait`와 `phone.press`의 객체 인수도 지원합니다. 기여: [@leonhelfinger](https://github.com/leonhelfinger).
+- **iOS WebDriverAgent URL 열기, 유휴 대기, 듀얼 디스플레이 iPhone 수정.** `apps/ios-wda`에 직접 `http` 및 `https` 링크를 여는 `POST /inputs/open_url`을 추가하고, 동일한 실행 가능 iOS 접근성 노드를 중복 제거했으며, Xcode 빌드에서 `rustup` 타겟 설치를 직렬화하고 1초 미만 유휴 대기 시간 초과 검사를 정밀화했습니다. 기여: [@rohitsux](https://github.com/rohitsux). 펼친 듀얼 디스플레이 iPhone을 위한 활성 디스플레이 스크린샷, 화면 방향, 터치 라우팅을 추가했습니다. 제보: [@vladimirstibr](https://github.com/vladimirstibr). 활성화된 키보드 위로 아래 스크롤을 제한하는 iOS 키보드 스크롤 클램핑을 추가했습니다. 기여: [@Adrian93Box](https://github.com/Adrian93Box). 분할 iOS 입력 재시도 시 이미 입력된 청크가 중복되지 않도록 보호했습니다. 기여: [@justhamzashahid](https://github.com/justhamzashahid).
+- **Android 팝업, 입력 안전성, CJK 스크래핑.** 로컬 Android 드라이버가 `uiautomator dump --windows`를 사용해 열린 드롭다운과 팝업 메뉴를 캡처합니다. 기여: [@jzx-bit](https://github.com/jzx-bit), [@juanjosezap](https://github.com/juanjosezap), 제보: [@Sohaibasif8532](https://github.com/Sohaibasif8532). 시스템 권한 프롬프트가 전면에 있을 때 대상을 지정하지 않은 Android `type` 및 `fill` 호출을 차단합니다. 제보: [@juanjosezap](https://github.com/juanjosezap). OEM Android 기기에서 차단된 입력 주입을 진단하는 선택형 `lusor doctor --check-input`을 추가했습니다. 기여: [@jzx-bit](https://github.com/jzx-bit), 제보: [@juanjosezap](https://github.com/juanjosezap). 대상을 지정한 Android `fill(..., clear: false)`가 기존 필드 텍스트를 덮어쓰지 않고 이어 붙이도록 수정했습니다. 기여: [@justhamzashahid](https://github.com/justhamzashahid). 스크래핑 마크다운에서 1~2자 한국어, 중국어, 일본어 라벨을 유지하고 검증된 JSON 스크래핑에 한국어 숫자 단위 `천`, `만`, `천만`, `억`, `천억` 파싱을 추가했습니다. 기여: [@dudco](https://github.com/dudco).
+
+## `@lusor/pi-phone-use` `0.5.3`
+
+- npm에 `@lusor/pi-phone-use` `0.5.3`을 배포해 Pi Terminal(`pi install npm:@lusor/pi-phone-use`)과 Pi Roam 설정 가이드를 분리하고, 로컬 및 Cloud 휴대폰 제어를 반영하도록 패키지 설명을 업데이트했으며, 사용하지 않는 `/lusor-rex` 뷰어 래퍼를 제거했습니다.
+
+## 검증된 Google Maps Android 가이드
+
+- `skills/google-maps`에 실제 Android 검증 실행을 거친 가이드를 추가했습니다. 길찾기, 저장된 경로 옵션, 대중교통 확인, 다중 경유지 경로 가이드는 [@Moinvyrn](https://github.com/Moinvyrn)님이 기여했으며, 필터, 필터링된 결과, 영업시간, 지도 레이어 가이드는 [@juanjosezap](https://github.com/juanjosezap)님이 기여했습니다.
+
+## `phone-cli` `v0.7.1`
+
+- npm과 [github.com/lusor-ai/phone-cli](https://github.com/lusor-ai/phone-cli)에 `phone-cli` `v0.7.1`을 출시해 선택한 로컬 iPhone 또는 Android 기기에서 Claude 앱을 제거하고 삭제를 확인하는 `phone no-thanks [--direct]`를 추가했습니다. 기본적으로 다중 페이지 레이아웃과 25개 이상 언어에서 화면에 보이는 UI 단계만 수행하며, 모호하거나 안전하지 않은 상태에서는 조용히 폴백하지 않고 거부합니다. 직접 OS 수준 제거를 실행하려면 `--direct`를 명시해야 합니다.
+</Update>
+
+<Update label="2026년 12월 28일" description="12월 28일" tags={["Cloud Phones", "Agents", "MCP", "Billing", "Android", "iOS"]} rss={{ title: "2026년 12월 28일", description: "Lusor Cloud가 iOS 및 Android 실행에 자동 네이티브 스크린샷과 시각 화면 폴백을 추가하고, 페어링된 iPhone 안정성과 웹 대시보드 설정 안내를 개선했으며, 신규 Cloud iPhone 요금을 월간 결제 시 월 $80 또는 연간 결제 시 연 $780, 월 $65 수준으로 업데이트하고, 결제 요약과 MCP 크레딧 안내를 명확히 했습니다.", date: "2026-12-28" }}>
 ## 실행 안정성 및 자동 폴백 복구
 
-**iOS 및 Android 실행이 비디오 스트림 끊김과 접근성 읽기 실패에서 자동으로 복구됩니다.**
+**iOS 및 Android 실행에 자동 네이티브 스크린샷과 시각 화면 폴백을 추가했습니다.**
 
-- iPhone 또는 Android에서 실시간 비디오 스트림이 끊기거나 프레임이 거부되면 자동으로 네이티브 스크린샷으로 전환해 작업이 중간에 실패하지 않고 계속 진행됩니다.
+- iPhone 또는 Android에서 실시간 비디오 스트림이 끊기거나 프레임이 거부되면 네이티브 스크린샷으로 폴백하여 실행을 이어갈 수 있습니다.
 - Android 앱이 빈 접근성 창을 반환하거나 iPhone 접근성 읽기가 시간 초과되면 시각 화면 읽기로 폴백하며, 세션 종료 시 정리도 더 안정적으로 이루어집니다.
 - 불안정한 연결 상태에서도 Android 비디오 스트림의 프레임 디코딩이 더 매끄럽게 복구됩니다.
 
 ## 페어링된 iPhone 안정성 및 웹 설정 안내
 
-**접근성 지연 중에도 페어링된 iPhone이 현재 앱 화면을 유지하며, 웹 대시보드에서 더 명확한 설정 안내를 제공합니다.**
+**최신 화면 프레임이 이미 활성 상태일 때 페어링된 iPhone이 의도치 않은 홈 버튼 입력을 건너뛰며, 웹 대시보드가 더 명확한 설정 안내를 제공합니다.**
 
-- 페어링된 iPhone은 접근성 지연 중 화면이 이미 활성화된 상태일 때 의도치 않은 홈 버튼 입력을 건너뛰며, 연결이 끊긴 뒤에도 더 안정적으로 재연결됩니다.
+- 접근성 지연 중 최신 화면 프레임이 이미 활성 상태인 경우 페어링된 iPhone은 의도치 않은 홈 버튼 입력을 건너뛰고, 연결이 끊긴 뒤에도 더 안정적으로 재연결됩니다.
 - 페어링된 Mac 또는 휴대폰에 조치가 필요할 때 Lusor 웹 대시보드에 더 명확한 설정 및 주의 메시지가 표시됩니다.
 
 ## Cloud iPhone 요금 및 결제 안내
 
-**신규 Cloud iPhone 구매 요금은 이제 월간 결제 시 월 $80, 연간 결제 시 월 $65(연 $780, 18.75% 할인)입니다.** [Personal vs Cloud](/ko/phones/personal-vs-cloud)를 참고하세요.
+**신규 Cloud iPhone 구매 요금은 월간 결제 시 월 $80, 연간 결제 시 연 $780로 월 $65 수준이며 18.75% 할인됩니다.** [Personal vs Cloud](/ko/phones/personal-vs-cloud)를 참고하세요.
 
-- 이전에 구매한 Cloud iPhone은 갱신 시 기존 요금이 유지되며, 구매 시 제공되는 만료 없는 10,000 크레딧 보너스도 변동 없습니다.
-- 결제 요약에서 $5 크레딧 팩과 Hobby 플랜 제공량을 더 명확하게 설명하며, MCP 호출 중 크레딧이 부족할 때 $5 충전 및 Hobby 플랜 업그레이드 링크를 바로 제공합니다.
+- 이전에 구매한 Cloud iPhone은 갱신 시 기존 요율이 유지되며, 최초 Cloud iPhone 활성화 시 제공되는 만료 없는 10,000 크레딧 일회성 보너스도 변동 없습니다.
+- 결제 요약에서 $5 크레딧 팩과 Hobby 플랜 제공량을 더 명확하게 설명합니다. MCP 호출 중 크레딧이 부족할 때 자격이 있는 Free 계정에는 $5 충전 및 Hobby 플랜 옵션이 표시되며, MCP 연결 방식에 따라 바로 결제 링크 또는 요금제 페이지 링크를 제공합니다.
 </Update>
 
 <Update label="2026년 12월 26일" description="12월 26일" tags={["Integrations", "CLI", "MCP", "API", "Cloud Phones"]} rss={{ title: "2026년 12월 26일", description: "phone-cli v0.4.0이 19개 플랫 CLI 명령, tools/list 15개 MCP 도구(phone_cdp 별칭 포함 16개 허용 이름), 4개 내장 스킬 파일, phone read, phone browser, phone map, phone walk, phone live, phone record, phone watch와 함께 출시되었으며, Callstack agent-device용 @lusor/agent-device 0.1.0도 npm에 출시되었습니다.", date: "2026-12-26" }}>

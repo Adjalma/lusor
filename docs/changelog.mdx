@@ -4,28 +4,50 @@ description: "New features and changes in the Lusor app, the API, Lusor Phones a
 rss: true
 ---
 
-<Update label="December 28, 2026" description="December 28" tags={["Cloud Phones", "Agents", "MCP", "Billing", "Android", "iOS"]} rss={{ title: "December 28, 2026", description: "Lusor Cloud adds automatic native screenshot and visual screen fallbacks for iOS and Android runs, improves paired iPhone reliability and web dashboard setup guidance, updates new Cloud iPhone pricing to $80/month monthly or $65/month annually ($780/year), and clarifies checkout summaries and MCP credit prompts.", date: "2026-12-28" }}>
+<Update label="December 29, 2026" description="December 29" tags={["CLI", "iOS", "Android", "Pi", "Skills", "Community"]} rss={{ title: "December 29, 2026", description: "lusor-ai 0.2.11 and open-source Lusor v0.7.17 to v0.7.25 ship faster synthesized iOS typing, host-side app-skill preloading, iOS WebDriverAgent URL opening, unfolded dual-display iPhone support, Android popup capture and permission-prompt typing protection, Korean and CJK scrape fixes, verified Google Maps Android guides, @lusor/pi-phone-use 0.5.3, and phone-cli v0.7.1.", date: "2026-12-29" }}>
+## `lusor-ai` `0.2.11` and open-source Lusor `v0.7.17` to `v0.7.25`
+
+**`lusor-ai` `0.2.11` on npm and `lusor-ai/lusor` `v0.7.17` to `v0.7.25` ship faster local iOS typing, iOS WebDriverAgent and dual-display fixes, Android popup capture, safer untargeted typing, and Korean and CJK scrape improvements.**
+
+- **Faster iOS typing, app-skill preload, and `phone_goto`.** Local iOS runs now synthesize plain text at 700 characters per second by default. Set `LUSOR_IOS_TYPING_SPEED` to a positive integer up to 2000 to tune speed, or set `0`, `false`, or `off` to restore the WebDriverAgent default of 60 characters per second while secrets keep the default cadence. Runs also preload a matching installed `SKILL.md` on the initial screen when the first read succeeds, stop `phone_goto` polling early with bounded scrolling and candidate-row errors, and accept object arguments on `phone.wait` and `phone.press`. Contributed by [@leonhelfinger](https://github.com/leonhelfinger).
+- **iOS WebDriverAgent URL opening, idle waits, and dual-display iPhone fixes.** Added `POST /inputs/open_url` in `apps/ios-wda` for direct `http` and `https` links, deduplicated identical actionable iOS accessibility nodes, serialized `rustup` target installs in Xcode builds, and tightened sub-second idle-wait timeout checks. Contributed by [@rohitsux](https://github.com/rohitsux). Added active-display screenshot, orientation, and touch routing for unfolded dual-display iPhones. Reported by [@vladimirstibr](https://github.com/vladimirstibr). Added iOS keyboard scroll clamping so downward scrolls stay clear of an active keyboard, contributed by [@Adrian93Box](https://github.com/Adrian93Box), and prevented chunked iOS typing retries from duplicating already-typed chunks, contributed by [@justhamzashahid](https://github.com/justhamzashahid).
+- **Android popups, input safety, and CJK scraping.** Local Android drivers now query `uiautomator dump --windows` to capture open dropdowns and attached popup menus. Contributed by [@jzx-bit](https://github.com/jzx-bit) and [@juanjosezap](https://github.com/juanjosezap); reported by [@Sohaibasif8532](https://github.com/Sohaibasif8532). Bare untargeted Android `type` and `fill` calls now refuse when a system permission prompt is in front, reported by [@juanjosezap](https://github.com/juanjosezap). Added opt-in `lusor doctor --check-input` to diagnose blocked input injection on OEM Android devices, contributed by [@jzx-bit](https://github.com/jzx-bit) and reported by [@juanjosezap](https://github.com/juanjosezap). Fixed targeted Android `fill(..., clear: false)` so it appends instead of overwriting existing field text, contributed by [@justhamzashahid](https://github.com/justhamzashahid). Kept 1 and 2 character Korean, Chinese, and Japanese labels in scrape markdown and added Korean number unit parsing for `천`, `만`, `천만`, `억`, and `천억` in verified JSON scrapes, contributed by [@dudco](https://github.com/dudco).
+
+## `@lusor/pi-phone-use` `0.5.3`
+
+- Published `@lusor/pi-phone-use` `0.5.3` on npm with separate Pi Terminal (`pi install npm:@lusor/pi-phone-use`) and Pi Roam setup guides, an updated package description covering local and Cloud phone control, and removal of the unused `/lusor-rex` viewer wrapper.
+
+## Verified Google Maps Android guides
+
+- Added verified Android guides in `skills/google-maps` for directions, saved route options, transit trip checks, and multi-stop routes, contributed by [@Moinvyrn](https://github.com/Moinvyrn), and for filters, filtered results, opening hours, and map layers, contributed by [@juanjosezap](https://github.com/juanjosezap). Both guides are backed by real Android verification runs.
+
+## `phone-cli` `v0.7.1`
+
+- Released `phone-cli` `v0.7.1` on npm and [github.com/lusor-ai/phone-cli](https://github.com/lusor-ai/phone-cli) with `phone no-thanks [--direct]` to uninstall the Claude app from the selected local iPhone or Android device and verify removal. It defaults to visible on-screen UI steps across multi-page layouts and 25+ languages, refuses ambiguous or unsafe states instead of falling back silently, and requires `--direct` for explicit OS-level uninstall.
+</Update>
+
+<Update label="December 28, 2026" description="December 28" tags={["Cloud Phones", "Agents", "MCP", "Billing", "Android", "iOS"]} rss={{ title: "December 28, 2026", description: "Lusor Cloud adds automatic native screenshot and visual screen fallbacks for iOS and Android runs, improves paired iPhone reliability and web dashboard setup guidance, updates new Cloud iPhone pricing to $80/month monthly or $65/month billed annually at $780/year, and clarifies checkout summaries and MCP credit prompts.", date: "2026-12-28" }}>
 ## Run reliability and automatic fallback recovery
 
-**iOS and Android runs recover automatically from video stream drops and accessibility read failures.**
+**iOS and Android runs add automatic native screenshot and visual screen fallbacks.**
 
-- When a live video stream drops or rejects a frame on iPhone or Android, runs fall back to native screenshots so tasks continue instead of failing mid-run.
-- When an Android app returns an empty accessibility window or an iPhone accessibility read times out, runs fall back to visual screen reading and clean up sessions more reliably on exit.
+- If a live video stream drops or rejects a frame on iPhone or Android, a run can fall back to native screenshots and continue.
+- If an Android app returns an empty accessibility window or an iPhone accessibility read times out, runs fall back to visual screen reading and clean up sessions more reliably on exit.
 - Android video streams recover frame decoding more smoothly during unstable connections.
 
 ## Paired iPhone reliability and web setup guidance
 
-**Paired iPhones stay on the active app during accessibility stalls, and the web dashboard shows clearer setup guidance.**
+**Paired iPhones avoid unintended Home presses when a fresh screen frame is already active, and the web dashboard shows clearer setup guidance.**
 
-- Paired iPhones skip unintended Home presses when the screen is already active during an accessibility stall and reconnect more reliably after connection interruptions.
+- During an accessibility stall, paired iPhones skip unintended Home presses when a fresh screen frame is already active and reconnect more reliably after connection interruptions.
 - The Lusor web dashboard shows clearer setup and attention messages when a paired Mac or phone needs attention.
 
 ## Cloud iPhone pricing and checkout prompts
 
-**New Cloud iPhone purchases are now $80/month billed monthly, or $65/month billed annually ($780/year, 18.75% savings).** See [Personal vs Cloud](/phones/personal-vs-cloud).
+**New Cloud iPhone purchases are $80/month billed monthly, or $65/month billed annually at $780/year, saving 18.75%.** See [Personal vs Cloud](/phones/personal-vs-cloud).
 
-- Previously purchased Cloud iPhones keep their rate at renewal, and the 10,000 non-expiring credit bonus on purchase is unchanged.
-- Checkout summaries explain the $5 credit pack and Hobby plan allowances more clearly, and when an MCP call runs out of credits, the prompt includes direct links to buy a $5 top-up or upgrade to the Hobby plan.
+- Previously purchased Cloud iPhones keep their rate at renewal, and the one-time bonus of 10,000 non-expiring credits on first Cloud iPhone activation is unchanged.
+- Checkout summaries explain the $5 credit pack and Hobby plan allowances more clearly. When an MCP call runs out of credits, eligible Free accounts see the $5 top-up and Hobby plan options, with direct checkout or pricing links depending on how MCP is connected.
 </Update>
 
 <Update label="December 26, 2026" description="December 26" tags={["Integrations", "CLI", "MCP", "API", "Cloud Phones"]} rss={{ title: "December 26, 2026", description: "phone-cli v0.4.0 ships all 19 flat CLI commands, 15 MCP tools in tools/list (16 accepted names with phone_cdp alias), 4 embedded skill files, phone read, phone browser, phone map, phone walk, phone live, phone record, and phone watch; and @lusor/agent-device 0.1.0 is live on npm for Callstack agent-device.", date: "2026-12-26" }}>

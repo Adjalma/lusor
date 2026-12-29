@@ -4,12 +4,23 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.26 (2026-12-29)
+
+### Changed
+
+- **Documentation changelog updates (`docs/changelog.mdx`, `docs/ko/changelog.mdx`).** Published the December 29, 2026 English and Korean changelog entries and cleaned up December 28 wording.
+
+### Fixed
+
+- **Cross-command snapshot verification and Android system-bar chrome filtering (`crates/lusor-drivers`).** Added `InteractEngine::begin_turn()` so warm daemon commands verify retained snapshots against the live screen before dispatching refs or selectors, and ignored transient unlabeled Android navigation and status bar background views that do not intersect the target element during snapshot continuity checks (`is_snapshot_continuous`). [lusor-ai/phone-cli#14](https://github.com/lusor-ai/phone-cli/pull/14) by [@juanjosezap](https://github.com/juanjosezap); reported in [lusor-ai/phone-cli#12](https://github.com/lusor-ai/phone-cli/issues/12) by [@juanjosezap](https://github.com/juanjosezap).
+- **Long Android `adb input text` chunking (`crates/lusor-drivers`).** Chunked ASCII `input text` calls in `encode_adb_text_args` (`adb.rs`) to at most 50 characters (`MAX_INPUT_TEXT_CHARS`) per call so long text inputs stay within Android's `InputDispatcher` window and do not drop trailing characters. [lusor-ai/phone-cli#15](https://github.com/lusor-ai/phone-cli/pull/15) by [@juanjosezap](https://github.com/juanjosezap); reported in [lusor-ai/phone-cli#13](https://github.com/lusor-ai/phone-cli/issues/13) by [@juanjosezap](https://github.com/juanjosezap).
+
 ## 0.7.25 (2026-12-29)
 
 ### Fixed
 
 - **Short iOS idle wait timeouts (`apps/ios-wda`, `crates/lusor-ios-runner`).** Moved the `LusorWaitForIdle` timeout check into `lusor-ios-runner` (`idle_wait_used_bound` / `lusor_runner_idle_wait_used_bound`) and capped the slack at the lesser of 100 ms and one tenth of the bound so sub-second waits down to the 100 ms floor distinguish instant settles from timeouts while bounds of 1 s and above keep existing behavior. [#194](https://github.com/lusor-ai/lusor/pull/194) by [@rohitsux](https://github.com/rohitsux).
-- **Unfolded dual-display iPhone screenshots, orientation, and HID targeting (`crates/lusor-ios-native`).** Added active-display discovery and candidate selection, black-frame validation, dynamic portrait and landscape bounds tracking, and verified active-display HID touch routing so unfolded dual-display iPhones (`iPhone Duo` / `iPhone19,4`) capture live screenshots and route touches to the active screen instead of returning black frames or targeting the cover display. Reported by [@vladimirstibr](https://github.com/vladimirstibr) ([lusor-ai/phone-cli#11](https://github.com/lusor-ai/phone-cli/issues/11)).
+- **Unfolded dual-display iPhone screenshots, orientation, and HID targeting (`crates/lusor-ios-native`).** Added active-display discovery and candidate selection, black-frame validation, dynamic portrait and landscape bounds tracking, and target-confirmed active-display HID touch routing (returning display_unavailable rather than touching the cover display when the active screen cannot be confirmed) so unfolded dual-display iPhones (`iPhone Duo` / `iPhone19,4`) capture live screenshots and route touches to the active screen instead of returning black frames or targeting the cover display. [lusor-ai/phone-cli#11](https://github.com/lusor-ai/phone-cli/issues/11); reported by [@vladimirstibr](https://github.com/vladimirstibr).
 
 ## 0.7.24 (2026-12-29)
 
