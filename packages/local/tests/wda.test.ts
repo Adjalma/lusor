@@ -290,3 +290,72 @@ describe("WdaDriver clipboard", () => {
     expect(await readClipboard({ driver, platform: "ios" })).toMatchObject({ ok: false, code: "not_supported" });
   });
 });
+
+describe("WdaDriver openIntent", () => {
+  test("posts http and https URLs to /inputs/open_url", async () => {
+    routes["POST /inputs/open_url"] = () => json({ ok: true });
+    expect(await driver.openIntent({ url: "http://example.com/path?a=1" })).toEqual({ answered: true, reply: { ok: true } });
+    expect(await driver.openIntent({ url: "https://example.com/welcome" })).toEqual({ answered: true, reply: { ok: true } });
+    expect(sent.map((s) => [s.method, s.path, s.body])).toEqual([
+      ["POST", "/inputs/open_url", { url: "http://example.com/path?a=1" }],
+      ["POST", "/inputs/open_url", { url: "https://example.com/welcome" }],
+    ]);
+  });
+
+  test("rejects invalid URLs, missing url, action, and extras with 400 and zero HTTP calls", async () => {
+    for (const invalidUrl of ["javascript:alert(1)", "file:///etc/passwd", "data:text/plain,hi", "not-a-url", "https://", "https://user:pass@example.com"]) {
+      expect(await driver.openIntent({ url: invalidUrl })).toMatchObject({ answered: false, status: 400, error: expect.stringContaining("open_intent:") });
+    }
+    expect(await driver.openIntent({})).toMatchObject({ answered: false, status: 400, error: expect.stringContaining("open_intent:") });
+    expect(await driver.openIntent({ action: "android.settings.WIFI_SETTINGS" })).toMatchObject({ answered: false, status: 400, error: expect.stringContaining("open_intent:") });
+    expect(await driver.openIntent({ url: "https://example.com", action: "android.intent.action.VIEW" })).toMatchObject({ answered: false, status: 400, error: expect.stringContaining("open_intent:") });
+    expect(await driver.openIntent({ url: "https://example.com", extras: { key: "value" } })).toMatchObject({ answered: false, status: 400, error: expect.stringContaining("open_intent:") });
+    expect(sent).toEqual([]);
+  });
+
+  test("returns 501 unsupported for app pinning with zero HTTP calls", async () => {
+    expect(await driver.openIntent({ url: "https://example.com", app: "com.example.browser" })).toMatchObject({
+      answered: false,
+      status: 501,
+      unsupported: true,
+      error: expect.stringContaining("open_intent:"),
+    });
+    expect(sent).toEqual([]);
+  });
+
+  test("maps runner 403 and 404 responses to 501 unsupported", async () => {
+    routes["POST /inputs/open_url"] = () => json({ error: "scheme_not_allowed: tel" }, 403);
+    expect(await driver.openIntent({ url: "tel:+15551234567" })).toEqual({
+      answered: false,
+      status: 501,
+      unsupported: true,
+      error: "scheme_not_allowed: tel",
+    });
+
+    routes["POST /inputs/open_url"] = () => json({ error: "route not found" }, 404);
+    expect(await driver.openIntent({ url: "https://example.com" })).toEqual({
+      answered: false,
+      status: 501,
+      unsupported: true,
+      error: "route not found",
+    });
+  });
+
+  test("preserves runner 400 errors and maps unreachable runner to 503", async () => {
+    routes["POST /inputs/open_url"] = () => json({ error: "invalid_url: bad host" }, 400);
+    expect(await driver.openIntent({ url: "https://example.com" })).toEqual({
+      answered: false,
+      status: 400,
+      error: "invalid_url: bad host",
+    });
+
+    const down = new WdaDriver("http://127.0.0.1:1", dir, {
+      fetch: (async () => { throw new TypeError("connection refused"); }) as unknown as typeof fetch,
+    });
+    expect(await down.openIntent({ url: "https://example.com" })).toEqual({
+      answered: false,
+      status: 503,
+      error: "driver_unreachable: connection refused",
+    });
+  });
+});

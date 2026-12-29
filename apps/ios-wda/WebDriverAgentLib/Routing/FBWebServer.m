@@ -358,9 +358,10 @@ static FBRefusalResponse *FBRefusalForRequest(HTTPMessage *message)
           arguments:arguments ?: @{}
         ];
 
-        // Lusor: a vault secret's request body never reaches a log,
-        // whatever the verbose setting: only its method and path are logged.
-        if ([route.path isEqualToString:@"/inputs/secret"]) {
+        // Lusor: never log request bodies for vault secrets or open_url
+        // addresses (query strings may carry tokens), regardless of verbosity.
+        if ([route.path isEqualToString:@"/inputs/secret"]
+            || [route.path isEqualToString:@"/inputs/open_url"]) {
           [FBLogger verboseLogFmt:@"Request %@ %@ | Arguments withheld", route.verb, route.path];
         } else {
           [FBLogger verboseLog:routeParams.description];

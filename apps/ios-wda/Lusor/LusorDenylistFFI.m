@@ -68,6 +68,30 @@ NSErrorDomain const LusorDenylistErrorDomain = @"ai.lusor.driver.Denylist";
                        error:error];
 }
 
++ (BOOL)validateURL:(NSString *)url error:(NSError **)error
+{
+  // INVARIANT: UTF8String truncates at embedded U+0000, so refuse NUL before FFI.
+  unichar nul = 0;
+  if ([url rangeOfString:[NSString stringWithCharacters:&nul length:1]].location != NSNotFound) {
+    if (nil != error) {
+      *error = [self rejectionWithSubject:@"url"
+                                   reason:@"control character U+0000 is not allowed in an address"
+                                     code:LUSOR_IOS_DENIED];
+    }
+    return NO;
+  }
+  char *reason = lusor_runner_validate_url(url.UTF8String);
+  if (NULL == reason) {
+    return YES;
+  }
+  NSString *message = [NSString stringWithUTF8String:reason] ?: @"invalid address";
+  lusor_runner_free_string(reason);
+  if (nil != error) {
+    *error = [self rejectionWithSubject:@"url" reason:message code:LUSOR_IOS_DENIED];
+  }
+  return NO;
+}
+
 #pragma mark - Private
 
 + (BOOL)throwIfDenied:(int)result

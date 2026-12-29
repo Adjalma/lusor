@@ -52,6 +52,14 @@ extern NSErrorDomain const LusorDenylistErrorDomain;
 /// syntax (`$()`, backticks, `<`, `>`, newlines) is ordinary text.
 + (BOOL)validateText:(NSString *)text error:(NSError **)error;
 
+/// Validate a `POST /inputs/open_url` address: length, whitespace and control
+/// characters, the RFC 3986 character set, percent escapes, the allowed web
+/// schemes, and a valid host/port authority with no embedded credentials.
+///
+/// An address is not a command-shaped field: `validateField:` screens shell
+/// metacharacters and refuses `&`, which rejects multi-parameter query strings.
++ (BOOL)validateURL:(NSString *)url error:(NSError **)error;
+
 @end
 
 NS_ASSUME_NONNULL_END

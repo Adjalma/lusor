@@ -138,6 +138,13 @@ int32_t lusor_runner_route_is_acting(const char *verb, const char *path);
 char *lusor_runner_route_denied_json(const char *verb, const char *path);
 
 /*
+ * Screen a POST /inputs/open_url address. Returns NULL when allowed, otherwise
+ * a heap-allocated reason string (free with lusor_runner_free_string()).
+ * Fails closed on NULL or non-UTF-8 input.
+ */
+char *lusor_runner_validate_url(const char *url);
+
+/*
  * Validate and apply a POST /driver/settings JSON payload all-or-nothing.
  * Returns 200 on success, 400 on validation error, or 500 on internal error.
  * When response_json_out is non-NULL, writes a heap JSON string (free with
