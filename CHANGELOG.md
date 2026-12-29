@@ -4,6 +4,12 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.24 (2026-12-29)
+
+### Fixed
+
+- **Android targeted fill append overwrites (`packages/local`, `apps/agent-service`).** Parsed XML `hint` attributes in `uiautomator.ts`, added focused append support in `AdbDriver` (`Ctrl+End` via `input keycombination` on Android 13+ when `clear` is `false`, failing safely on older Android builds without typing), and verified prior text on read-back in `android.ts` and `typing.ts` so targeted `fill(..., clear: false)` appends instead of silently overwriting existing field text. [#186](https://github.com/lusor-ai/lusor/pull/186) by [@justhamzashahid](https://github.com/justhamzashahid).
+
 ## 0.7.23 (2026-12-29)
 
 ### Added
