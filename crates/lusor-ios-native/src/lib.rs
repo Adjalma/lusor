@@ -1301,13 +1301,25 @@ async fn connect_network<S: PairingStore>(
     } = net;
     let adapter = idevice::tcp::adapter::Adapter::new(Box::new(stream), client_ip, server_ip);
     let mut conn = bounded("tunnel", STEP_TIMEOUT, rsd(adapter, rsd_port)).await?;
+    let rsd_udid = conn
+        .1
+        .properties
+        .get("UniqueDeviceID")
+        .and_then(|v| v.as_string());
+    if let Some(paired_udid) = remote_pairing::keepalive_expected_udid(keepalive.as_ref()) {
+        match rsd_udid {
+            Some(got) if same_udid(got, paired_udid) => {}
+            Some(got) => {
+                return Err(Error::new(
+                    "peer_identity_mismatch",
+                    format!("the tunnel reached iPhone {got}, not paired UDID {paired_udid}"),
+                ));
+            }
+            None => log::warn!("RSD gave no UniqueDeviceID; identity rests on pair-verify"),
+        }
+    }
     if let Some(want) = opts.udid.as_deref() {
-        match conn
-            .1
-            .properties
-            .get("UniqueDeviceID")
-            .and_then(|v| v.as_string())
-        {
+        match rsd_udid {
             Some(got) if same_udid(got, want) => {}
             Some(got) => {
                 return Err(Error::new(
@@ -3103,6 +3115,29 @@ mod tests {
             let link_store = FilePairingStore::new(&link_dir);
             assert!(link_store.get("00008110-001A2B3C").await.is_err());
             assert!(link_store.put("00008110-001A2B3C", b"x").await.is_err());
+
+            // Refuse intermediate directory symlinks (both uncreated and existing leaf dirs).
+            let real_parent = tmp.path().join("real-parent");
+            std::fs::create_dir_all(real_parent.join("existing-leaf")).unwrap();
+            let sym_parent = tmp.path().join("sym-parent");
+            symlink(&real_parent, &sym_parent).unwrap();
+
+            let nested_new = FilePairingStore::new(sym_parent.join("nested-new").join("pairings"));
+            assert!(nested_new.get("00008110-001A2B3C").await.is_err());
+            assert!(nested_new.put("00008110-001A2B3C", b"x").await.is_err());
+            assert!(
+                !real_parent.join("nested-new").exists(),
+                "must never create subdirectories through an intermediate symlink"
+            );
+
+            let nested_existing = FilePairingStore::new(sym_parent.join("existing-leaf"));
+            assert!(nested_existing.get("00008110-001A2B3C").await.is_err());
+            assert!(
+                nested_existing
+                    .put("00008110-001A2B3C", b"x")
+                    .await
+                    .is_err()
+            );
         }
     }
 
@@ -3134,6 +3169,18 @@ mod tests {
         assert!(pairing::get_non_unix(&rel, "00008110-001A2B3C").is_err());
         assert!(pairing::put_non_unix(&store, "../bad", b"x").is_err());
 
+        // Refusing a non-regular destination must leave the target intact and clean up temp files.
+        let dir_dest = store_dir.join("DIR-DEST.plist");
+        std::fs::create_dir(&dir_dest).unwrap();
+        assert!(pairing::put_non_unix(&store, "DIR-DEST", b"x").is_err());
+        assert!(dir_dest.is_dir());
+        let leftover_tmps: Vec<_> = std::fs::read_dir(&store_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftover_tmps.is_empty());
+
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
@@ -3143,6 +3190,23 @@ mod tests {
             symlink(&target, &link_record).unwrap();
             assert!(pairing::get_non_unix(&store, "SYMLINK-WIN").is_err());
             assert!(pairing::put_non_unix(&store, "SYMLINK-WIN", b"x").is_err());
+            assert_eq!(std::fs::read(&target).unwrap(), b"secret");
+
+            // Refuse intermediate directory symlinks on the non-Unix path too.
+            let real_parent = tmp.path().join("real-parent-win");
+            std::fs::create_dir_all(real_parent.join("existing-leaf")).unwrap();
+            let sym_parent = tmp.path().join("sym-parent-win");
+            symlink(&real_parent, &sym_parent).unwrap();
+
+            let nested_new =
+                FilePairingStore::new(sym_parent.join("nested-new").join("pairings-win"));
+            assert!(pairing::get_non_unix(&nested_new, "00008110-001A2B3C").is_err());
+            assert!(pairing::put_non_unix(&nested_new, "00008110-001A2B3C", b"x").is_err());
+            assert!(!real_parent.join("nested-new").exists());
+
+            let nested_existing = FilePairingStore::new(sym_parent.join("existing-leaf"));
+            assert!(pairing::get_non_unix(&nested_existing, "00008110-001A2B3C").is_err());
+            assert!(pairing::put_non_unix(&nested_existing, "00008110-001A2B3C", b"x").is_err());
         }
     }
 

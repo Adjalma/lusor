@@ -4,6 +4,17 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.20 (2026-12-29)
+
+### Security
+
+- **iOS 27 RemotePairing peer identity verification (`crates/lusor-ios-native`).** Verified the peer Ed25519 identity key on RemotePairing reconnects and hardened local pairing record storage.
+
+### Fixed
+
+- **Serialized `rustup` target installs in WebDriverAgent Xcode builds (`apps/ios-wda`).** Serialized `rustup target add` across parallel `WebDriverAgentLib` and `WebDriverAgentBroadcast` Xcode build phases in `Scripts/build-ios-runner-lib.sh` using a per-user `mkdir` lock with stale-PID recovery and signal cleanup, and stopped redirecting `rustup` output to `/dev/null` so install errors surface in the build log. [#178](https://github.com/lusor-ai/lusor/pull/178) by [@rohitsux](https://github.com/rohitsux).
+- **Screen-checker fallback validation (`packages/local`, `apps/agent-service`).** Required primary screen-checker replies to pass caller-level answer validation before skipping fallback in interruption checks and `check_image`.
+
 ## 0.7.19 (2026-12-29)
 
 ### Added

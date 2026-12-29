@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { JevError, type JevAnswer, type JevImage, type JevQuestion } from "../src/checker.js";
+import { jevInterruption } from "../src/interruption.js";
 import type { JudgeUsage } from "../src/judge.js";
 import {
   jevAsk,
@@ -483,5 +484,126 @@ describe("jevAsk fallback seam", () => {
     }
     expect(caught).toBeInstanceOf(JevError);
     expect((caught as Error).message).toBe("fallback exploded");
+  });
+
+  test("interruption check fails over when only shown or close is returned, and accepts valid blocker-only or full replies directly", async () => {
+    setDirectEnv(true);
+    let fallbackCalls = 0;
+    registerJevFallback(async () => {
+      fallbackCalls++;
+      return {
+        blocker: {
+          choice: "alert",
+          confidence: 0.91,
+          probabilities: { passcode: 0.01, faceid: 0.01, sheet: 0.02, alert: 0.91, banner: 0.02, none: 0.03 },
+        },
+        close: { box: { left: 0.4, top: 0.6, right: 0.6, bottom: 0.7 }, confidence: 0.88 },
+        shown: { noul: 0.93 },
+      };
+    });
+
+    const checkerWithFetch = (customFetch: typeof globalThis.fetch) => ({
+      ask: (
+        purpose: string,
+        images: Record<string, JevImage>,
+        questions: Record<string, JevQuestion>,
+        opts?: { partial?: boolean; signal?: AbortSignal; acceptAnswers?: (answers: Record<string, JevAnswer>) => boolean },
+      ) => jevAsk(purpose, images, questions, { onUsage: null, fetch: customFetch, ...opts }),
+    });
+
+    const frame = { shot: SAMPLE_IMAGE, size: { width: 400, height: 800 } };
+
+    const shownOnlyFetch = (async () =>
+      jsonResponse({ answers: { shown: { noul: 0.9 } } })) as unknown as typeof globalThis.fetch;
+    const fromShownOnly = await jevInterruption(frame, checkerWithFetch(shownOnlyFetch));
+    expect(fallbackCalls).toBe(1);
+    expect(fromShownOnly).toEqual({
+      name: "a popup over the app",
+      kind: "modal",
+      press: { x: 200, y: 520, box: [160, 480, 240, 560] },
+    });
+
+    const closeOnlyFetch = (async () =>
+      jsonResponse({ answers: { close: {} } })) as unknown as typeof globalThis.fetch;
+    const fromCloseOnly = await jevInterruption(frame, checkerWithFetch(closeOnlyFetch));
+    expect(fallbackCalls).toBe(2);
+    expect(fromCloseOnly).toEqual({
+      name: "a popup over the app",
+      kind: "modal",
+      press: { x: 200, y: 520, box: [160, 480, 240, 560] },
+    });
+
+    const blockerOnlyClearFetch = (async () =>
+      jsonResponse({ answers: { blocker: { choice: "none", confidence: 0.95 } } })) as unknown as typeof globalThis.fetch;
+    const clearDirect = await jevInterruption(frame, checkerWithFetch(blockerOnlyClearFetch));
+    expect(clearDirect).toBeNull();
+    expect(fallbackCalls).toBe(2);
+
+    const blockerOnlyModalFetch = (async () =>
+      jsonResponse({ answers: { blocker: { choice: "alert", probabilities: { alert: 0.85, none: 0.1 } } } })) as unknown as typeof globalThis.fetch;
+    const modalDirect = await jevInterruption(frame, checkerWithFetch(blockerOnlyModalFetch));
+    expect(modalDirect).toEqual({ name: "a popup over the app", kind: "modal", press: null });
+    expect(fallbackCalls).toBe(2);
+
+    const healthyFullFetch = (async () =>
+      jsonResponse({
+        answers: {
+          blocker: { choice: "none", confidence: 0.97, probabilities: { none: 0.97, alert: 0.03 } },
+          close: { confidence: 0 },
+          shown: { noul: 0.02 },
+        },
+      })) as unknown as typeof globalThis.fetch;
+    const healthyDirect = await jevInterruption(frame, checkerWithFetch(healthyFullFetch));
+    expect(healthyDirect).toBeNull();
+    expect(fallbackCalls).toBe(2);
+  });
+
+  test("acceptAnswers triggers fallback for confidence-only choice when caller requires probability maps", async () => {
+    setDirectEnv(true);
+    let fallbackCalls = 0;
+    const choiceQuestions: Record<string, JevQuestion> = {
+      pick: {
+        type: "choice",
+        instructions: "Which card matches `ref`?",
+        criteria: { a: "Card A", b: "Card B" },
+      },
+    };
+    const requireChoiceProbs = (answers: Record<string, JevAnswer>): boolean => {
+      const a = answers.pick;
+      return Boolean(
+        a &&
+        typeof a.choice === "string" &&
+        a.probabilities &&
+        typeof a.probabilities.a === "number" &&
+        typeof a.probabilities.b === "number",
+      );
+    };
+
+    registerJevFallback(async () => {
+      fallbackCalls++;
+      return { pick: { choice: "a", confidence: 0.88, probabilities: { a: 0.88, b: 0.12 } } };
+    });
+
+    const confidenceOnlyFetch = (async () =>
+      jsonResponse({ answers: { pick: { choice: "a", confidence: 0.91 } } })) as unknown as typeof globalThis.fetch;
+    const failoverAns = await jevAsk("test:choice-probs-failover", { ref: SAMPLE_IMAGE }, choiceQuestions, {
+      onUsage: null,
+      fetch: confidenceOnlyFetch,
+      partial: true,
+      acceptAnswers: requireChoiceProbs,
+    });
+    expect(failoverAns).toEqual({ pick: { choice: "a", confidence: 0.88, probabilities: { a: 0.88, b: 0.12 } } });
+    expect(fallbackCalls).toBe(1);
+
+    const fullProbsFetch = (async () =>
+      jsonResponse({ answers: { pick: { choice: "b", probabilities: { a: 0.14, b: 0.86 } } } })) as unknown as typeof globalThis.fetch;
+    const directAns = await jevAsk("test:choice-probs-direct", { ref: SAMPLE_IMAGE }, choiceQuestions, {
+      onUsage: null,
+      fetch: fullProbsFetch,
+      partial: true,
+      acceptAnswers: requireChoiceProbs,
+    });
+    expect(directAns).toEqual({ pick: { choice: "b", probabilities: { a: 0.14, b: 0.86 } } });
+    expect(fallbackCalls).toBe(1);
   });
 });

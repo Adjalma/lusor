@@ -1,5 +1,5 @@
 import { Type } from "typebox";
-import type { JevQuestion } from "@lusor/local/checker";
+import type { JevAnswer, JevQuestion } from "@lusor/local/checker";
 import {
   IMAGE_CHECK_MAX_CHECKS, IMAGE_CHECK_MAX_CRITERIA, IMAGE_CHECK_MAX_IMAGES, parseImageCheck,
   refuseChecksUsing, type Rect as ImageCheckRect,
@@ -7,6 +7,38 @@ import {
 import { toolSnippet } from "./prompt.js";
 import { ProgressField, type ProgressFieldInput } from "./arguments.js";
 import type { MobileSession } from "./session.js";
+
+type ImageCheckSpec = { criteria?: Record<string, string> };
+type ImageCheckResult = { probability: number } | { choice: string; probabilities: Record<string, number> };
+
+const isUnitProbability = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+
+function consumeImageCheckAnswer(check: ImageCheckSpec, answer: JevAnswer | undefined): ImageCheckResult | null {
+  if (!check.criteria) {
+    return isUnitProbability(answer?.noul) ? { probability: answer.noul } : null;
+  }
+  const choice = answer?.choice;
+  const probs = answer?.probabilities;
+  if (typeof choice !== "string" || !Object.hasOwn(check.criteria, choice) || !probs || typeof probs !== "object" || Array.isArray(probs)) {
+    return null;
+  }
+  const criteriaKeys = Object.keys(check.criteria);
+  if (!criteriaKeys.every((k) => Object.hasOwn(probs, k) && isUnitProbability(probs[k]))) return null;
+  return {
+    choice,
+    probabilities: Object.fromEntries(criteriaKeys.map((k) => [k, probs[k]!])),
+  };
+}
+
+export function hasConsumableImageCheckAnswer(
+  checks: Record<string, ImageCheckSpec>,
+  answers: Record<string, JevAnswer>,
+): boolean {
+  for (const [id, check] of Object.entries(checks)) {
+    if (consumeImageCheckAnswer(check, answers[id]) !== null) return true;
+  }
+  return false;
+}
 
 export function registerImageCheck(mobile: MobileSession): void {
   const {
@@ -103,16 +135,20 @@ export function registerImageCheck(mobile: MobileSession): void {
         signal?.throwIfAborted();
         if (screenshotsBlocked()) return screenshotExposureResult();
         const answers = await jevAskEgress("check_image", Object.fromEntries(sent.map(([n, r]) => [n, r.image])), questions,
-          { signal, onUsage: onJudgeUsage, logFields: { session_id: config.session_id }, mayDispatch: () => !screenshotsBlocked(), partial: true });
+          {
+            signal,
+            onUsage: onJudgeUsage,
+            logFields: { session_id: config.session_id },
+            mayDispatch: () => !screenshotsBlocked(),
+            partial: true,
+            acceptAnswers: (candidate) => hasConsumableImageCheckAnswer(parsed.checks, candidate),
+          });
         if (screenshotsBlocked()) return screenshotExposureResult();
-        const results: Record<string, { probability: number } | { choice: string; probabilities: Record<string, number> }> = {};
-        const p01 = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+        const results: Record<string, ImageCheckResult> = {};
         for (const [id, c] of Object.entries(parsed.checks)) {
-          const a = answers[id];
-          if (!c.criteria && p01(a?.noul)) results[id] = { probability: a.noul };
-          else if (c.criteria && typeof a?.choice === "string" && Object.hasOwn(c.criteria, a.choice) && Object.keys(c.criteria).every((k) => p01(a.probabilities?.[k]))) {
-            results[id] = { choice: a.choice, probabilities: Object.fromEntries(Object.keys(c.criteria).map((k) => [k, a.probabilities![k]!])) };
-          } else parsed.refused[id] = "the checker returned an invalid answer; ask again";
+          const consumed = consumeImageCheckAnswer(c, answers[id]);
+          if (consumed) results[id] = consumed;
+          else parsed.refused[id] = "the checker returned an invalid answer; ask again";
         }
         if (!Object.keys(results).length) return noneLeft();
         const shown = sent.map(([n, r]) =>

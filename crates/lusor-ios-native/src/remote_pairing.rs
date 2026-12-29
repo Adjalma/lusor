@@ -17,9 +17,16 @@ use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use chacha20poly1305::{
+    ChaCha20Poly1305, Key, KeyInit, Nonce,
+    aead::{Aead, Payload},
+};
+use ed25519_dalek::{Signature, VerifyingKey};
+use hkdf::Hkdf;
 use idevice::IdeviceError;
 use idevice::IdeviceService;
 use idevice::RsdService;
@@ -31,6 +38,7 @@ use idevice::remote_pairing::{
 };
 use idevice::services::lockdown::LockdownClient;
 use serde::{Deserialize, Serialize};
+use sha2::Sha512;
 use tokio::net::TcpStream;
 
 use crate::doctor::DoctorDevice;
@@ -56,6 +64,22 @@ const REMOTE_TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REMOTE_PAIR_VERIFY_TIMEOUT: Duration = Duration::from_secs(25);
 const REMOTE_PAIR_SETUP_TIMEOUT: Duration = Duration::from_secs(90);
 const REMOTE_DOCTOR_TIMEOUT: Duration = Duration::from_secs(15);
+
+const TLV_IDENTIFIER: u8 = 0x01;
+const TLV_PUBLIC_KEY: u8 = 0x03;
+const TLV_ENCRYPTED_DATA: u8 = 0x05;
+const TLV_STATE: u8 = 0x06;
+const TLV_ERROR: u8 = 0x07;
+const TLV_SIGNATURE: u8 = 0x0a;
+
+const PAIR_SETUP_ENCRYPT_SALT: &[u8] = b"Pair-Setup-Encrypt-Salt";
+const PAIR_SETUP_ENCRYPT_INFO: &[u8] = b"Pair-Setup-Encrypt-Info";
+const PAIR_SETUP_ACCESSORY_SIGN_SALT: &[u8] = b"Pair-Setup-Accessory-Sign-Salt";
+const PAIR_SETUP_ACCESSORY_SIGN_INFO: &[u8] = b"Pair-Setup-Accessory-Sign-Info";
+const PAIR_VERIFY_ENCRYPT_SALT: &[u8] = b"Pair-Verify-Encrypt-Salt";
+const PAIR_VERIFY_ENCRYPT_INFO: &[u8] = b"Pair-Verify-Encrypt-Info";
+const PS_MSG06_NONCE: &[u8; 12] = b"\x00\x00\x00\x00PS-Msg06";
+const PV_MSG02_NONCE: &[u8; 12] = b"\x00\x00\x00\x00PV-Msg02";
 
 fn default_remote_pairing_port() -> u16 {
     DEFAULT_REMOTE_PAIRING_PORT
@@ -338,6 +362,12 @@ pub struct RemotePairingRecord {
     /// Hardware model identifier reported during pairing (for example `iPhone18,4`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Paired iPhone's long-term Ed25519 verifying key (32 bytes, lowercase hex).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_public_key: Option<String>,
+    /// Paired iPhone's RemotePairing identity string (`accountID` / TLV `Identifier`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer_identifier: Option<String>,
     /// Unix timestamp in seconds when this pairing record was stored or verified.
     pub paired_at_unix: u64,
 }
@@ -678,6 +708,8 @@ impl RemotePairingStore {
                         port: DEFAULT_REMOTE_PAIRING_PORT,
                         name: None,
                         model: None,
+                        peer_public_key: None,
+                        peer_identifier: None,
                         paired_at_unix: 0,
                     });
                 }
@@ -788,6 +820,588 @@ fn now_unix_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+#[derive(Default)]
+struct PairingTranscript {
+    awaiting_pv_m2: bool,
+    awaiting_ps_m6: bool,
+    pv_m1_client_pk: Option<[u8; 32]>,
+    pv_m2_server_pk: Option<[u8; 32]>,
+    pv_m2_encrypted_data: Option<Vec<u8>>,
+    ps_m6_encrypted_data: Option<Vec<u8>>,
+}
+
+struct InspectingPairingSocket<R: RpPairingSocketProvider> {
+    inner: R,
+    transcript: Arc<Mutex<PairingTranscript>>,
+}
+
+impl<R: RpPairingSocketProvider> InspectingPairingSocket<R> {
+    fn new(inner: R) -> (Self, Arc<Mutex<PairingTranscript>>) {
+        let transcript = Arc::new(Mutex::new(PairingTranscript::default()));
+        (
+            Self {
+                inner,
+                transcript: Arc::clone(&transcript),
+            },
+            transcript,
+        )
+    }
+}
+
+impl<R: RpPairingSocketProvider> fmt::Debug for InspectingPairingSocket<R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InspectingPairingSocket")
+            .field("inner", &"<redacted>")
+            .field("transcript", &"<redacted>")
+            .finish()
+    }
+}
+
+impl<R: RpPairingSocketProvider> RpPairingSocketProvider for InspectingPairingSocket<R> {
+    fn send_plain(
+        &mut self,
+        value: impl Serialize,
+        seq: usize,
+    ) -> Pin<Box<dyn Future<Output = std::result::Result<(), IdeviceError>> + Send + '_>> {
+        if let Ok(plist_val) = plist::to_value(&value) {
+            inspect_outgoing_message::<R>(&self.transcript, &plist_val);
+        }
+        self.inner.send_plain(value, seq)
+    }
+
+    fn send_encrypted(
+        &mut self,
+        ciphertext: Vec<u8>,
+        seq: usize,
+    ) -> Pin<Box<dyn Future<Output = std::result::Result<(), IdeviceError>> + Send + '_>> {
+        self.inner.send_encrypted(ciphertext, seq)
+    }
+
+    fn recv_plain<'a>(
+        &'a mut self,
+    ) -> Pin<Box<dyn Future<Output = std::result::Result<plist::Value, IdeviceError>> + Send + 'a>>
+    {
+        let transcript = Arc::clone(&self.transcript);
+        let fut = self.inner.recv_plain();
+        Box::pin(async move {
+            let msg = fut.await?;
+            inspect_incoming_message::<R>(&transcript, &msg);
+            Ok(msg)
+        })
+    }
+
+    fn serialize_bytes(b: &[u8]) -> plist::Value {
+        R::serialize_bytes(b)
+    }
+
+    fn deserialize_bytes(v: plist::Value) -> Option<Vec<u8>> {
+        R::deserialize_bytes(v)
+    }
+}
+
+struct RemotePairingKeepalive {
+    _client: RemotePairingClient<InspectingPairingSocket<RpPairingSocket<TcpStream>>>,
+    expected_udid: String,
+}
+
+/// Returns the paired UDID bound to a [`NetTunnel::keepalive`] opened by [`remote_net_opener`].
+pub(crate) fn keepalive_expected_udid(keepalive: &dyn std::any::Any) -> Option<&str> {
+    keepalive
+        .downcast_ref::<RemotePairingKeepalive>()
+        .map(|k| k.expected_udid.as_str())
+}
+
+fn extract_pairing_data(msg: &plist::Value) -> Option<(Option<&str>, plist::Value)> {
+    let pd = msg
+        .as_dictionary()?
+        .get("event")?
+        .as_dictionary()?
+        .get("_0")?
+        .as_dictionary()?
+        .get("pairingData")?
+        .as_dictionary()?
+        .get("_0")?
+        .as_dictionary()?;
+    let kind = pd.get("kind").and_then(|v| v.as_string());
+    let data = pd.get("data")?.clone();
+    Some((kind, data))
+}
+
+fn inspect_outgoing_message<R: RpPairingSocketProvider>(
+    transcript: &Arc<Mutex<PairingTranscript>>,
+    msg: &plist::Value,
+) {
+    let mut guard = transcript
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.awaiting_pv_m2 = false;
+    guard.awaiting_ps_m6 = false;
+
+    let Some((kind, data_val)) = extract_pairing_data(msg) else {
+        return;
+    };
+    let Some(raw) = R::deserialize_bytes(data_val) else {
+        return;
+    };
+    let Ok(entries) = parse_tlv8(&raw) else {
+        return;
+    };
+    match (kind, tlv_state(&entries)) {
+        (Some("verifyManualPairing"), Some(0x01)) => {
+            let pk = tlv_collect(&entries, TLV_PUBLIC_KEY);
+            guard.pv_m1_client_pk = <[u8; 32]>::try_from(pk.as_slice()).ok();
+            guard.pv_m2_server_pk = None;
+            guard.pv_m2_encrypted_data = None;
+            guard.awaiting_pv_m2 = guard.pv_m1_client_pk.is_some();
+        }
+        (Some("setupManualPairing"), Some(0x05)) => {
+            guard.ps_m6_encrypted_data = None;
+            guard.awaiting_ps_m6 = true;
+        }
+        _ => {}
+    }
+}
+
+fn inspect_incoming_message<R: RpPairingSocketProvider>(
+    transcript: &Arc<Mutex<PairingTranscript>>,
+    msg: &plist::Value,
+) {
+    let mut guard = transcript
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let awaiting_pv_m2 = guard.awaiting_pv_m2;
+    let awaiting_ps_m6 = guard.awaiting_ps_m6;
+    if !awaiting_pv_m2 && !awaiting_ps_m6 {
+        return;
+    }
+    guard.awaiting_pv_m2 = false;
+    guard.awaiting_ps_m6 = false;
+
+    let Some((_, data_val)) = extract_pairing_data(msg) else {
+        return;
+    };
+    let Some(raw) = R::deserialize_bytes(data_val) else {
+        return;
+    };
+    let Ok(entries) = parse_tlv8(&raw) else {
+        return;
+    };
+    if tlv_has(&entries, TLV_ERROR) {
+        return;
+    }
+
+    if awaiting_pv_m2 {
+        if tlv_state(&entries) != Some(0x02) {
+            return;
+        }
+        let pk = tlv_collect(&entries, TLV_PUBLIC_KEY);
+        guard.pv_m2_server_pk = <[u8; 32]>::try_from(pk.as_slice()).ok();
+        let enc = tlv_collect(&entries, TLV_ENCRYPTED_DATA);
+        guard.pv_m2_encrypted_data = (!enc.is_empty()).then_some(enc);
+    } else if awaiting_ps_m6 {
+        if tlv_has(&entries, TLV_STATE) && tlv_state(&entries) != Some(0x06) {
+            return;
+        }
+        let enc = tlv_collect(&entries, TLV_ENCRYPTED_DATA);
+        guard.ps_m6_encrypted_data = (!enc.is_empty()).then_some(enc);
+    }
+}
+
+fn parse_tlv8(input: &[u8]) -> std::result::Result<Vec<(u8, Vec<u8>)>, ()> {
+    let mut idx = 0;
+    let mut entries = Vec::new();
+    while idx < input.len() {
+        if idx + 2 > input.len() {
+            return Err(());
+        }
+        let tag = input[idx];
+        let len = usize::from(input[idx + 1]);
+        idx += 2;
+        if idx + len > input.len() {
+            return Err(());
+        }
+        entries.push((tag, input[idx..idx + len].to_vec()));
+        idx += len;
+    }
+    Ok(entries)
+}
+
+fn tlv_collect(entries: &[(u8, Vec<u8>)], tag: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (t, data) in entries {
+        if *t == tag {
+            out.extend_from_slice(data);
+        }
+    }
+    out
+}
+
+fn tlv_has(entries: &[(u8, Vec<u8>)], tag: u8) -> bool {
+    entries.iter().any(|(t, _)| *t == tag)
+}
+
+fn tlv_state(entries: &[(u8, Vec<u8>)]) -> Option<u8> {
+    let mut found = None;
+    for (t, data) in entries {
+        if *t == TLV_STATE {
+            if found.is_some() || data.len() != 1 {
+                return None;
+            }
+            found = Some(data[0]);
+        }
+    }
+    found
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const LUT: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(LUT[usize::from(b >> 4)] as char);
+        out.push(LUT[usize::from(b & 0x0f)] as char);
+    }
+    out
+}
+
+fn decode_hex_32(hex: &str) -> Option<[u8; 32]> {
+    let bytes = hex.as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, pair) in bytes.chunks_exact(2).enumerate() {
+        let hi = hex_nibble(pair[0])?;
+        let lo = hex_nibble(pair[1])?;
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn parse_stored_peer_identity(record: &RemotePairingRecord) -> Option<(VerifyingKey, String)> {
+    let pk_hex = record.peer_public_key.as_deref()?;
+    let peer_id = record
+        .peer_identifier
+        .as_deref()
+        .filter(|s| !s.is_empty())?;
+    let pk_bytes = decode_hex_32(pk_hex)?;
+    let verifying_key = VerifyingKey::from_bytes(&pk_bytes).ok()?;
+    if verifying_key.is_weak() {
+        return None;
+    }
+    Some((verifying_key, peer_id.to_string()))
+}
+
+fn require_stored_peer_identity(
+    record: &RemotePairingRecord,
+    endpoint: &RemoteIosHost,
+) -> Result<(VerifyingKey, String)> {
+    parse_stored_peer_identity(record).ok_or_else(|| {
+        Error::new(
+            "pairing",
+            format!(
+                "stored RemotePairing record for {} is missing a valid verified peer identity; re-pair explicitly with `phone devices pair-remote {}`",
+                record.udid,
+                endpoint.display_for_cli()
+            ),
+        )
+    })
+}
+
+fn derive_hkdf_sha512_32(salt: &[u8], ikm: &[u8], info: &[u8]) -> Result<[u8; 32]> {
+    let hk = Hkdf::<Sha512>::new(Some(salt), ikm);
+    let mut okm = [0u8; 32];
+    hk.expand(info, &mut okm).map_err(|_| {
+        Error::new(
+            "peer_identity_mismatch",
+            "RemotePairing HKDF-SHA512 key derivation failed",
+        )
+    })?;
+    Ok(okm)
+}
+
+fn decrypt_chacha20_poly1305(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    ciphertext: &[u8],
+    label: &str,
+) -> Result<Vec<u8>> {
+    let cipher = ChaCha20Poly1305::new(Key::from_slice(key));
+    cipher
+        .decrypt(
+            Nonce::from_slice(nonce),
+            Payload {
+                msg: ciphertext,
+                aad: b"",
+            },
+        )
+        .map_err(|_| {
+            Error::new(
+                "peer_identity_mismatch",
+                format!("failed to decrypt {label} peer identity payload"),
+            )
+        })
+}
+
+fn verify_pair_setup_peer_identity(
+    transcript: &Arc<Mutex<PairingTranscript>>,
+    srp_session_key: &[u8],
+    expected_account_id: &str,
+) -> Result<(String, String)> {
+    let encrypted_data = {
+        let mut guard = transcript
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.ps_m6_encrypted_data.take()
+    }
+    .filter(|d| !d.is_empty())
+    .ok_or_else(|| {
+        Error::new(
+            "peer_identity_mismatch",
+            "RemotePairing pair-setup response was missing PS-Msg06 encrypted peer identity",
+        )
+    })?;
+
+    if srp_session_key.is_empty() || srp_session_key.iter().all(|&b| b == 0) {
+        return Err(Error::new(
+            "peer_identity_mismatch",
+            "RemotePairing pair-setup did not establish a valid SRP session key",
+        ));
+    }
+
+    let setup_key = derive_hkdf_sha512_32(
+        PAIR_SETUP_ENCRYPT_SALT,
+        srp_session_key,
+        PAIR_SETUP_ENCRYPT_INFO,
+    )?;
+    let plaintext =
+        decrypt_chacha20_poly1305(&setup_key, PS_MSG06_NONCE, &encrypted_data, "PS-Msg06")?;
+    let entries = parse_tlv8(&plaintext).map_err(|()| {
+        Error::new(
+            "peer_identity_mismatch",
+            "decrypted PS-Msg06 payload contained malformed TLV8",
+        )
+    })?;
+    if tlv_has(&entries, TLV_ERROR) {
+        return Err(Error::new(
+            "peer_identity_mismatch",
+            "decrypted PS-Msg06 payload contained a TLV error response",
+        ));
+    }
+
+    let id_bytes = tlv_collect(&entries, TLV_IDENTIFIER);
+    let peer_id = std::str::from_utf8(&id_bytes)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            Error::new(
+                "peer_identity_mismatch",
+                "decrypted PS-Msg06 payload was missing a valid peer Identifier",
+            )
+        })?;
+    if peer_id != expected_account_id {
+        return Err(Error::new(
+            "peer_identity_mismatch",
+            "PS-Msg06 peer Identifier did not match peer device accountID",
+        ));
+    }
+
+    let pk_vec = tlv_collect(&entries, TLV_PUBLIC_KEY);
+    let pk_bytes: [u8; 32] = pk_vec.as_slice().try_into().map_err(|_| {
+        Error::new(
+            "peer_identity_mismatch",
+            "decrypted PS-Msg06 payload was missing a 32-byte Ed25519 peer public key",
+        )
+    })?;
+    let verifying_key = VerifyingKey::from_bytes(&pk_bytes).map_err(|_| {
+        Error::new(
+            "peer_identity_mismatch",
+            "decrypted PS-Msg06 peer public key is not a valid Ed25519 key",
+        )
+    })?;
+    if verifying_key.is_weak() {
+        return Err(Error::new(
+            "peer_identity_mismatch",
+            "decrypted PS-Msg06 peer public key is a weak small-order key",
+        ));
+    }
+
+    let sig_vec = tlv_collect(&entries, TLV_SIGNATURE);
+    let sig_bytes: [u8; 64] = sig_vec.as_slice().try_into().map_err(|_| {
+        Error::new(
+            "peer_identity_mismatch",
+            "decrypted PS-Msg06 payload was missing a 64-byte Ed25519 signature",
+        )
+    })?;
+    let signature = Signature::from_bytes(&sig_bytes);
+
+    let accessory_x = derive_hkdf_sha512_32(
+        PAIR_SETUP_ACCESSORY_SIGN_SALT,
+        srp_session_key,
+        PAIR_SETUP_ACCESSORY_SIGN_INFO,
+    )?;
+    let mut signbuf = Vec::with_capacity(32 + id_bytes.len() + 32);
+    signbuf.extend_from_slice(&accessory_x);
+    signbuf.extend_from_slice(&id_bytes);
+    signbuf.extend_from_slice(&pk_bytes);
+
+    verifying_key
+        .verify_strict(&signbuf, &signature)
+        .map_err(|_| {
+            Error::new(
+                "peer_identity_mismatch",
+                "PS-Msg06 peer Ed25519 signature verification failed; credential not saved",
+            )
+        })?;
+
+    Ok((encode_hex(&pk_bytes), peer_id.to_string()))
+}
+
+fn verify_pair_verify_peer_identity(
+    transcript: &Arc<Mutex<PairingTranscript>>,
+    shared_secret: &[u8],
+    expected_key: &VerifyingKey,
+    expected_peer_id: &str,
+    endpoint_label: &str,
+) -> Result<()> {
+    let (client_ephemeral_pk, server_ephemeral_pk, encrypted_data) = {
+        let mut guard = transcript
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (
+            guard.pv_m1_client_pk.take(),
+            guard.pv_m2_server_pk.take(),
+            guard.pv_m2_encrypted_data.take(),
+        )
+    };
+
+    let client_ephemeral_pk = client_ephemeral_pk.ok_or_else(|| {
+        Error::new(
+            "peer_identity_mismatch",
+            format!("pair-verify to {endpoint_label} did not capture client ephemeral public key"),
+        )
+    })?;
+    let server_ephemeral_pk = server_ephemeral_pk.ok_or_else(|| {
+        Error::new(
+            "peer_identity_mismatch",
+            format!("pair-verify from {endpoint_label} was missing server ephemeral public key"),
+        )
+    })?;
+    let encrypted_data = encrypted_data.filter(|d| !d.is_empty()).ok_or_else(|| {
+        Error::new(
+            "peer_identity_mismatch",
+            format!(
+                "pair-verify from {endpoint_label} was missing PV-Msg02 encrypted peer identity"
+            ),
+        )
+    })?;
+
+    if shared_secret.len() != 32 || shared_secret.iter().all(|&b| b == 0) {
+        return Err(Error::new(
+            "peer_identity_mismatch",
+            format!("pair-verify with {endpoint_label} produced an invalid shared secret"),
+        ));
+    }
+
+    let okm = derive_hkdf_sha512_32(
+        PAIR_VERIFY_ENCRYPT_SALT,
+        shared_secret,
+        PAIR_VERIFY_ENCRYPT_INFO,
+    )?;
+    let plaintext = decrypt_chacha20_poly1305(&okm, PV_MSG02_NONCE, &encrypted_data, "PV-Msg02")?;
+    let entries = parse_tlv8(&plaintext).map_err(|()| {
+        Error::new(
+            "peer_identity_mismatch",
+            format!("pair-verify from {endpoint_label} returned malformed PV-Msg02 TLV8"),
+        )
+    })?;
+    if tlv_has(&entries, TLV_ERROR) {
+        return Err(Error::new(
+            "peer_identity_mismatch",
+            format!("pair-verify from {endpoint_label} returned an error inside PV-Msg02"),
+        ));
+    }
+
+    let id_bytes = tlv_collect(&entries, TLV_IDENTIFIER);
+    let peer_id = std::str::from_utf8(&id_bytes)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            Error::new(
+                "peer_identity_mismatch",
+                format!("pair-verify from {endpoint_label} was missing peer Identifier"),
+            )
+        })?;
+    if peer_id != expected_peer_id {
+        return Err(Error::new(
+            "peer_identity_mismatch",
+            format!(
+                "remote peer at {endpoint_label} presented a different RemotePairing identity than the paired iPhone"
+            ),
+        ));
+    }
+
+    let sig_vec = tlv_collect(&entries, TLV_SIGNATURE);
+    let sig_bytes: [u8; 64] = sig_vec.as_slice().try_into().map_err(|_| {
+        Error::new(
+            "peer_identity_mismatch",
+            format!("pair-verify from {endpoint_label} was missing a 64-byte Ed25519 signature"),
+        )
+    })?;
+    let signature = Signature::from_bytes(&sig_bytes);
+
+    let mut signbuf = Vec::with_capacity(32 + id_bytes.len() + 32);
+    signbuf.extend_from_slice(&server_ephemeral_pk);
+    signbuf.extend_from_slice(&id_bytes);
+    signbuf.extend_from_slice(&client_ephemeral_pk);
+
+    expected_key
+        .verify_strict(&signbuf, &signature)
+        .map_err(|_| {
+            Error::new(
+                "peer_identity_mismatch",
+                format!(
+                    "remote peer at {endpoint_label} failed Ed25519 identity verification; refusing to open tunnel"
+                ),
+            )
+        })
+}
+
+fn handshake_reported_udid(handshake: &plist::Value) -> Option<&str> {
+    let dict = handshake.as_dictionary()?;
+    if let Some(peer_info) = dict.get("peerDeviceInfo").and_then(|v| v.as_dictionary()) {
+        for key in ["udid", "UniqueDeviceID", "remotepairing_udid"] {
+            if let Some(val) = peer_info
+                .get(key)
+                .and_then(|v| v.as_string())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                return Some(val);
+            }
+        }
+    }
+    for key in ["UniqueDeviceID", "udid"] {
+        if let Some(val) = dict
+            .get(key)
+            .and_then(|v| v.as_string())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(val);
+        }
+    }
+    None
 }
 
 /// Lists saved RemotePairing records from [`RemotePairingStore::from_env`].
@@ -978,14 +1592,52 @@ where
     Fut: Future<Output = Result<String>> + Send + 'static,
 {
     let task = AbortOnDrop(tokio::spawn(quiet(async move {
-        let mut rp = RemotePairingClient::new(socket, &host_name);
-        rp.attempt_pair_verify()
+        let endpoint_label = endpoint.as_ref().map_or_else(
+            || "USB RemotePairing peer".to_string(),
+            RemoteIosHost::normalized,
+        );
+        let (inspecting, transcript) = InspectingPairingSocket::new(socket);
+        let mut rp = RemotePairingClient::new(inspecting, &host_name);
+        let handshake = rp
+            .attempt_pair_verify()
             .await
             .map_err(map_rp_err("RemotePairing handshake"))?;
 
-        let mut pf = if let Some((mut existing_record, mut existing_pf)) = existing {
+        let handshake_udid = handshake_reported_udid(&handshake).map(ToString::to_string);
+        if let (Some(got), Some(want)) = (handshake_udid.as_deref(), expected_udid.as_deref())
+            && !same_udid(got, want)
+        {
+            return Err(Error::new(
+                "device_mismatch",
+                format!(
+                    "remote peer at {endpoint_label} reported UDID {got}, not expected --udid {want}"
+                ),
+            ));
+        }
+
+        let mut pf = if let Some((mut existing_record, mut existing_pf)) = existing
+            && let Some((stored_key, stored_peer_id)) = parse_stored_peer_identity(&existing_record)
+        {
+            if let Some(got) = handshake_udid.as_deref()
+                && !same_udid(got, &existing_record.udid)
+            {
+                return Err(Error::new(
+                    "peer_identity_mismatch",
+                    format!(
+                        "remote peer at {endpoint_label} reported UDID {got}, not paired UDID {}",
+                        existing_record.udid
+                    ),
+                ));
+            }
             match rp.validate_pairing(&mut existing_pf).await {
                 Ok(()) => {
+                    verify_pair_verify_peer_identity(
+                        &transcript,
+                        rp.encryption_key(),
+                        &stored_key,
+                        &stored_peer_id,
+                        &endpoint_label,
+                    )?;
                     if let Some(ep) = endpoint {
                         existing_record.host = Some(ep.host);
                         existing_record.port = ep.port;
@@ -1019,6 +1671,8 @@ where
 
         let (pin_err_tx, mut pin_err_rx) = tokio::sync::oneshot::channel::<Error>();
         let pin_err_tx = Arc::new(Mutex::new(Some(pin_err_tx)));
+        // INVARIANT: Keep one sender Arc alive past `request_pair_consent` dropping `pin_cb`.
+        let _pin_err_tx_guard = Arc::clone(&pin_err_tx);
         let on_pin = Arc::new(on_pin_prompt);
         let pin_cb = move || {
             let on_pin = Arc::clone(&on_pin);
@@ -1042,10 +1696,9 @@ where
 
         let pair_res = tokio::select! {
             res = rp.pair(&mut pf, pin_cb) => res.map_err(map_rp_err("RemotePairing setup")),
-            err = &mut pin_err_rx => {
-                Err(err.unwrap_or_else(|_| Error::new("pairing", "RemotePairing PIN input cancelled")))
-            }
+            Ok(err) = &mut pin_err_rx => Err(err),
         };
+        drop(_pin_err_tx_guard);
         pair_res?;
 
         let peer = rp
@@ -1063,6 +1716,19 @@ where
                 ),
             ));
         }
+        if let Some(got) = handshake_udid.as_deref()
+            && !same_udid(got, &peer_udid)
+        {
+            return Err(Error::new(
+                "peer_identity_mismatch",
+                format!(
+                    "handshake UDID {got} did not match paired peer UDID {peer_udid}; credential not saved"
+                ),
+            ));
+        }
+
+        let (peer_public_key, peer_identifier) =
+            verify_pair_setup_peer_identity(&transcript, rp.encryption_key(), &peer.account_id)?;
 
         let record = RemotePairingRecord {
             udid: peer_udid,
@@ -1070,6 +1736,8 @@ where
             port: endpoint.map_or(DEFAULT_REMOTE_PAIRING_PORT, |ep| ep.port),
             name: (!peer.name.trim().is_empty()).then_some(peer.name),
             model: (!peer.model.trim().is_empty()).then_some(peer.model),
+            peer_public_key: Some(peer_public_key),
+            peer_identifier: Some(peer_identifier),
             paired_at_unix: now_unix_secs(),
         };
         let rp_bytes = serialize_rp_pairing_file_quiet(&pf);
@@ -1111,8 +1779,10 @@ pub fn remote_net_opener(
     store: RemotePairingStore,
 ) -> Result<NetOpener> {
     let record = store.resolve_for_endpoint(&endpoint, udid.as_deref())?;
+    let (expected_peer_key, expected_peer_id) = require_stored_peer_identity(&record, &endpoint)?;
     let SecretPairingFile(mut pf) = store.load_pairing_file(&record.udid)?;
     let host_name = store.host_name()?;
+    let expected_udid = record.udid;
 
     Ok(Box::new(move || {
         Box::pin(async move {
@@ -1120,12 +1790,27 @@ pub fn remote_net_opener(
             let control_tcp = connect_remote_tcp(addr, &endpoint).await?;
 
             let endpoint_for_err = endpoint.clone();
+            let expected_udid_for_keepalive = expected_udid.clone();
             let task = AbortOnDrop(tokio::spawn(quiet(async move {
-                let mut rp =
-                    RemotePairingClient::new(RpPairingSocket::new(control_tcp), &host_name);
-                rp.attempt_pair_verify()
+                let (inspecting, transcript) =
+                    InspectingPairingSocket::new(RpPairingSocket::new(control_tcp));
+                let mut rp = RemotePairingClient::new(inspecting, &host_name);
+                let handshake = rp
+                    .attempt_pair_verify()
                     .await
                     .map_err(map_rp_err("RemotePairing handshake"))?;
+
+                if let Some(got) = handshake_reported_udid(&handshake)
+                    && !same_udid(got, &expected_udid)
+                {
+                    return Err(Error::new(
+                        "peer_identity_mismatch",
+                        format!(
+                            "remote host {} reported UDID {got}, not paired UDID {expected_udid}",
+                            endpoint_for_err.normalized()
+                        ),
+                    ));
+                }
 
                 match rp.validate_pairing(&mut pf).await {
                     Ok(()) => {}
@@ -1144,6 +1829,16 @@ pub fn remote_net_opener(
                     }
                     Err(err) => return Err(map_rp_err("RemotePairing pair-verify")(err)),
                 }
+
+                // INVARIANT: Verify PV-Msg02 peer Ed25519 signature and Identifier against the
+                // stored pairing record BEFORE calling create_tcp_listener() or opening any tunnel.
+                verify_pair_verify_peer_identity(
+                    &transcript,
+                    rp.encryption_key(),
+                    &expected_peer_key,
+                    &expected_peer_id,
+                    &endpoint_for_err.normalized(),
+                )?;
 
                 let tunnel_port = rp
                     .create_tcp_listener()
@@ -1209,7 +1904,10 @@ pub fn remote_net_opener(
                 client_ip,
                 server_ip,
                 rsd_port,
-                keepalive: Box::new(rp),
+                keepalive: Box::new(RemotePairingKeepalive {
+                    _client: rp,
+                    expected_udid: expected_udid_for_keepalive,
+                }),
             })
         })
     }))
@@ -1278,7 +1976,7 @@ pub async fn doctor_remote(
             && !same_udid(got, &record.udid)
         {
             return Err(Error::new(
-                "device_mismatch",
+                "peer_identity_mismatch",
                 format!(
                     "remote host {} reached iPhone {got}, not paired UDID {}",
                     endpoint.normalized(),
@@ -1404,6 +2102,11 @@ pub async fn doctor_remote(
         }
         Err(err) => {
             let fix = match err.code {
+                "peer_identity_mismatch" => format!(
+                    "Verify the endpoint {} is the expected paired iPhone, or re-pair explicitly with `phone devices pair-remote {}`.",
+                    endpoint.normalized(),
+                    endpoint.display_for_cli()
+                ),
                 "pairing_rejected" | "unpaired" => format!(
                     "Re-pair explicitly with `phone devices pair-remote {}`.",
                     endpoint.display_for_cli()
@@ -1609,6 +2312,10 @@ mod tests {
             port: DEFAULT_REMOTE_PAIRING_PORT,
             name: Some("iPhone Air".to_string()),
             model: Some("iPhone18,4".to_string()),
+            peer_public_key: Some(encode_hex(
+                test_signing_key(0x31).verifying_key().as_bytes(),
+            )),
+            peer_identifier: Some("peer-account-store-test".to_string()),
             paired_at_unix: 1_700_000_000,
         };
         store.save_record(&record, &rp_bytes).unwrap();
@@ -1686,6 +2393,25 @@ mod tests {
             symlink(&dir, &link_dir).unwrap();
             let link_store = RemotePairingStore::new(&link_dir);
             assert!(link_store.list().is_err());
+
+            // Refuse intermediate directory symlinks (both existing and uncreated leaf paths).
+            let real_parent = tmp.path().join("real-parent");
+            std::fs::create_dir_all(real_parent.join("existing-store")).unwrap();
+            let sym_parent = tmp.path().join("sym-parent");
+            symlink(&real_parent, &sym_parent).unwrap();
+
+            let nested_new = RemotePairingStore::new(sym_parent.join("new-sub").join("rp"));
+            assert!(nested_new.list().is_err());
+            assert!(nested_new.host_name().is_err());
+            assert!(nested_new.save_record(&record, &rp_bytes).is_err());
+            assert!(
+                !real_parent.join("new-sub").exists(),
+                "must never create directories through an intermediate symlink"
+            );
+
+            let nested_existing = RemotePairingStore::new(sym_parent.join("existing-store"));
+            assert!(nested_existing.list().is_err());
+            assert!(nested_existing.save_record(&record, &rp_bytes).is_err());
         }
 
         // Remove by host cleans up both credential file and index entry.
@@ -1807,6 +2533,10 @@ mod tests {
             port: addr.port(),
             name: Some("Loopback iPhone".to_string()),
             model: Some("iPhone18,4".to_string()),
+            peer_public_key: Some(encode_hex(
+                test_signing_key(0x32).verifying_key().as_bytes(),
+            )),
+            peer_identifier: Some("loopback-peer-reject".to_string()),
             paired_at_unix: 1_700_000_000,
         };
         store.save_record(&record, &rp_bytes).unwrap();
@@ -1836,6 +2566,10 @@ mod tests {
             port,
             name: None,
             model: None,
+            peer_public_key: Some(encode_hex(
+                test_signing_key(0x33).verifying_key().as_bytes(),
+            )),
+            peer_identifier: Some("loopback-peer-refused".to_string()),
             paired_at_unix: 1_700_000_000,
         };
         store.save_record(&record, &rp_bytes).unwrap();
@@ -1881,5 +2615,865 @@ mod tests {
             0,
             "quiet parsing must emit zero tracing events"
         );
+    }
+
+    fn test_signing_key(seed: u8) -> ed25519_dalek::SigningKey {
+        ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+    }
+
+    fn test_serialize_tlv8(entries: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (tag, data) in entries {
+            if data.is_empty() {
+                out.push(*tag);
+                out.push(0);
+            } else {
+                for chunk in data.chunks(255) {
+                    out.push(*tag);
+                    out.push(chunk.len() as u8);
+                    out.extend_from_slice(chunk);
+                }
+            }
+        }
+        out
+    }
+
+    fn test_encode_opack_str(buf: &mut Vec<u8>, s: &str) {
+        let bytes = s.as_bytes();
+        if bytes.len() <= 0x20 {
+            buf.push(0x40 + bytes.len() as u8);
+        } else {
+            buf.push(0x61);
+            buf.push(bytes.len() as u8);
+        }
+        buf.extend_from_slice(bytes);
+    }
+
+    fn test_encode_opack_data(buf: &mut Vec<u8>, data: &[u8]) {
+        if data.len() <= 0x20 {
+            buf.push(0x70 + data.len() as u8);
+        } else {
+            buf.push(0x91);
+            buf.push(data.len() as u8);
+        }
+        buf.extend_from_slice(data);
+    }
+
+    fn test_encode_opack_peer_info(
+        account_id: &str,
+        alt_irk: &[u8; 16],
+        model: &str,
+        name: &str,
+        udid: &str,
+    ) -> Vec<u8> {
+        let mut buf = Vec::new();
+        // Dictionary of 5 key-value entries: 0xE0 | 5 = 0xE5.
+        buf.push(5u8.wrapping_sub(32));
+        test_encode_opack_str(&mut buf, "accountID");
+        test_encode_opack_str(&mut buf, account_id);
+        test_encode_opack_str(&mut buf, "altIRK");
+        test_encode_opack_data(&mut buf, alt_irk);
+        test_encode_opack_str(&mut buf, "model");
+        test_encode_opack_str(&mut buf, model);
+        test_encode_opack_str(&mut buf, "name");
+        test_encode_opack_str(&mut buf, name);
+        test_encode_opack_str(&mut buf, "remotepairing_udid");
+        test_encode_opack_str(&mut buf, udid);
+        buf
+    }
+
+    async fn test_read_frame(sock: &mut TcpStream) -> Option<serde_json::Value> {
+        use tokio::io::AsyncReadExt;
+        let mut magic = [0u8; 9];
+        if sock.read_exact(&mut magic).await.is_err() {
+            return None;
+        }
+        assert_eq!(&magic, b"RPPairing");
+        let mut len = [0u8; 2];
+        sock.read_exact(&mut len).await.ok()?;
+        let mut body = vec![0u8; u16::from_be_bytes(len) as usize];
+        sock.read_exact(&mut body).await.ok()?;
+        serde_json::from_slice(&body).ok()
+    }
+
+    async fn test_write_frame(sock: &mut TcpStream, val: serde_json::Value) {
+        use tokio::io::AsyncWriteExt;
+        let body = serde_json::to_vec(&val).unwrap();
+        sock.write_all(b"RPPairing").await.unwrap();
+        sock.write_all(&(body.len() as u16).to_be_bytes())
+            .await
+            .unwrap();
+        sock.write_all(&body).await.unwrap();
+        sock.flush().await.unwrap();
+    }
+
+    fn test_extract_tlv_from_frame(frame: &serde_json::Value) -> Vec<(u8, Vec<u8>)> {
+        use base64::Engine as _;
+        let b64 = frame["message"]["plain"]["_0"]["event"]["_0"]["pairingData"]["_0"]["data"]
+            .as_str()
+            .expect("pairingData base64 string");
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .expect("valid base64");
+        parse_tlv8(&raw).expect("valid TLV8")
+    }
+
+    fn test_pairing_data_frame(kind: &str, tlv: &[u8], seq: usize) -> serde_json::Value {
+        use base64::Engine as _;
+        serde_json::json!({
+            "message": {
+                "plain": {
+                    "_0": {
+                        "event": {
+                            "_0": {
+                                "pairingData": {
+                                    "_0": {
+                                        "data": base64::engine::general_purpose::STANDARD.encode(tlv),
+                                        "kind": kind,
+                                        "startNewSession": false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "originatedBy": "device",
+            "sequenceNumber": seq
+        })
+    }
+
+    async fn spawn_mock_pair_setup_server(
+        phone_sk: ed25519_dalek::SigningKey,
+        peer_id: &'static str,
+        peer_udid: &'static str,
+        pin: &'static str,
+        tamper_sig: bool,
+    ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        use ed25519_dalek::Signer as _;
+        use idevice_srp::{client::SrpClient, groups::G_3072, server::SrpServer};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let handle = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+
+            // 1. Handshake
+            let hs = test_read_frame(&mut sock).await.unwrap();
+            assert!(hs["message"]["plain"]["_0"]["request"]["_0"]["handshake"].is_object());
+            test_write_frame(
+                &mut sock,
+                serde_json::json!({
+                    "message": {
+                        "plain": {
+                            "_0": {
+                                "response": {
+                                    "_1": {
+                                        "handshake": {
+                                            "_0": { "wireProtocolVersion": 19 }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "originatedBy": "device",
+                    "sequenceNumber": 0
+                }),
+            )
+            .await;
+
+            // 2. Reject initial probe verifyManualPairing M1 so client enters pair-setup.
+            let probe = test_read_frame(&mut sock).await.unwrap();
+            assert_eq!(
+                probe["message"]["plain"]["_0"]["event"]["_0"]["pairingData"]["_0"]["kind"],
+                "verifyManualPairing"
+            );
+            let pv_err = test_serialize_tlv8(&[(TLV_STATE, &[0x02]), (TLV_ERROR, &[0x02])]);
+            test_write_frame(
+                &mut sock,
+                test_pairing_data_frame("verifyManualPairing", &pv_err, 1),
+            )
+            .await;
+
+            // Read client pairVerifyFailed event.
+            let failed = test_read_frame(&mut sock).await.unwrap();
+            assert!(
+                failed["message"]["plain"]["_0"]["event"]["_0"]["pairVerifyFailed"].is_object()
+            );
+
+            // 3. Pair-setup M1 -> send M2 (salt + SRP B)
+            let m1_frame = test_read_frame(&mut sock).await.unwrap();
+            assert_eq!(
+                m1_frame["message"]["plain"]["_0"]["event"]["_0"]["pairingData"]["_0"]["kind"],
+                "setupManualPairing"
+            );
+            let m1 = test_extract_tlv_from_frame(&m1_frame);
+            assert_eq!(tlv_state(&m1), Some(0x01));
+
+            let srp_client = SrpClient::<Sha512>::new(&G_3072);
+            let srp_server = SrpServer::<Sha512>::new(&G_3072);
+            let salt = [0x42u8; 16];
+            let verifier = srp_client.compute_verifier(b"Pair-Setup", pin.as_bytes(), &salt);
+            let b_priv = [0x77u8; 32];
+            let b_pub = srp_server.compute_public_ephemeral(&b_priv, &verifier);
+
+            let m2 = test_serialize_tlv8(&[
+                (TLV_STATE, &[0x02]),
+                (0x02, &salt),
+                (TLV_PUBLIC_KEY, &b_pub),
+            ]);
+            test_write_frame(
+                &mut sock,
+                test_pairing_data_frame("setupManualPairing", &m2, 2),
+            )
+            .await;
+
+            // 4. Pair-setup M3 -> verify client SRP proof -> send M4
+            let m3_frame = test_read_frame(&mut sock).await.unwrap();
+            let m3 = test_extract_tlv_from_frame(&m3_frame);
+            assert_eq!(tlv_state(&m3), Some(0x03));
+            let a_pub = tlv_collect(&m3, TLV_PUBLIC_KEY);
+            let client_proof = tlv_collect(&m3, 0x04);
+            let srp_verifier = srp_server
+                .process_reply(&b_priv, &verifier, &a_pub, b"Pair-Setup", &salt)
+                .expect("SRP process_reply");
+            srp_verifier
+                .verify_client(&client_proof)
+                .expect("SRP client proof");
+            let session_key = srp_verifier.key().to_vec();
+
+            let m4 = test_serialize_tlv8(&[(TLV_STATE, &[0x04]), (0x04, srp_verifier.proof())]);
+            test_write_frame(
+                &mut sock,
+                test_pairing_data_frame("setupManualPairing", &m4, 3),
+            )
+            .await;
+
+            // 5. Pair-setup M5 -> decrypt and verify -> send signed PS-Msg06
+            let m5_frame = test_read_frame(&mut sock).await.unwrap();
+            let m5 = test_extract_tlv_from_frame(&m5_frame);
+            assert_eq!(tlv_state(&m5), Some(0x05));
+            let m5_ct = tlv_collect(&m5, TLV_ENCRYPTED_DATA);
+
+            let setup_key = derive_hkdf_sha512_32(
+                PAIR_SETUP_ENCRYPT_SALT,
+                &session_key,
+                PAIR_SETUP_ENCRYPT_INFO,
+            )
+            .unwrap();
+            let cipher = ChaCha20Poly1305::new(Key::from_slice(&setup_key));
+            let m5_plain = cipher
+                .decrypt(
+                    Nonce::from_slice(b"\x00\x00\x00\x00PS-Msg05"),
+                    Payload {
+                        msg: &m5_ct,
+                        aad: b"",
+                    },
+                )
+                .expect("decrypt M5");
+            assert!(parse_tlv8(&m5_plain).is_ok());
+
+            let accessory_x = derive_hkdf_sha512_32(
+                PAIR_SETUP_ACCESSORY_SIGN_SALT,
+                &session_key,
+                PAIR_SETUP_ACCESSORY_SIGN_INFO,
+            )
+            .unwrap();
+            let phone_vk = phone_sk.verifying_key().to_bytes();
+            let mut signbuf = Vec::new();
+            signbuf.extend_from_slice(&accessory_x);
+            signbuf.extend_from_slice(peer_id.as_bytes());
+            signbuf.extend_from_slice(&phone_vk);
+            let mut sig_bytes = phone_sk.sign(&signbuf).to_bytes();
+            if tamper_sig {
+                sig_bytes[0] ^= 0x01;
+            }
+
+            let info_opack = test_encode_opack_peer_info(
+                peer_id,
+                &[0xA5u8; 16],
+                "iPhone18,4",
+                "Loopback iPhone Air",
+                peer_udid,
+            );
+            let m6_plain = test_serialize_tlv8(&[
+                (TLV_IDENTIFIER, peer_id.as_bytes()),
+                (TLV_PUBLIC_KEY, &phone_vk),
+                (TLV_SIGNATURE, &sig_bytes),
+                (0x11, &info_opack),
+            ]);
+            let m6_ct = cipher
+                .encrypt(
+                    Nonce::from_slice(PS_MSG06_NONCE),
+                    Payload {
+                        msg: &m6_plain,
+                        aad: b"",
+                    },
+                )
+                .unwrap();
+            let m6 = test_serialize_tlv8(&[(TLV_ENCRYPTED_DATA, &m6_ct), (TLV_STATE, &[0x06])]);
+            test_write_frame(
+                &mut sock,
+                test_pairing_data_frame("setupManualPairing", &m6, 4),
+            )
+            .await;
+        });
+
+        (addr, handle)
+    }
+
+    #[derive(Clone)]
+    struct MockPairVerifyConfig {
+        server_signing_key: ed25519_dalek::SigningKey,
+        server_identifier: String,
+        handshake_udid: Option<String>,
+        tamper_signature: bool,
+        omit_encrypted_data: bool,
+        expected_client_vk: VerifyingKey,
+    }
+
+    async fn spawn_mock_pair_verify_server(
+        cfg: MockPairVerifyConfig,
+    ) -> (
+        SocketAddr,
+        Arc<std::sync::atomic::AtomicBool>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        use base64::Engine as _;
+        use ed25519_dalek::Signer as _;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tokio::net::TcpListener;
+        use x25519_dalek::{EphemeralSecret, PublicKey as X25519PublicKey};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let create_listener_seen = Arc::new(AtomicBool::new(false));
+        let seen_flag = Arc::clone(&create_listener_seen);
+
+        let handle = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+
+            // 1. Handshake
+            let Some(hs) = test_read_frame(&mut sock).await else {
+                return;
+            };
+            assert!(hs["message"]["plain"]["_0"]["request"]["_0"]["handshake"].is_object());
+            let mut hs_body = serde_json::json!({ "wireProtocolVersion": 19 });
+            if let Some(udid) = cfg.handshake_udid {
+                hs_body["peerDeviceInfo"] = serde_json::json!({ "udid": udid });
+            }
+            test_write_frame(
+                &mut sock,
+                serde_json::json!({
+                    "message": {
+                        "plain": {
+                            "_0": {
+                                "response": {
+                                    "_1": {
+                                        "handshake": { "_0": hs_body }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "originatedBy": "device",
+                    "sequenceNumber": 0
+                }),
+            )
+            .await;
+
+            // 2. PV-Msg01 -> PV-Msg02
+            let Some(m1_frame) = test_read_frame(&mut sock).await else {
+                return;
+            };
+            let m1 = test_extract_tlv_from_frame(&m1_frame);
+            assert_eq!(tlv_state(&m1), Some(0x01));
+            let client_pk_vec = tlv_collect(&m1, TLV_PUBLIC_KEY);
+            let client_pk_bytes: [u8; 32] = client_pk_vec.as_slice().try_into().unwrap();
+            let client_x_pub = X25519PublicKey::from(client_pk_bytes);
+
+            let server_x_priv = EphemeralSecret::random_from_rng(&mut rand::rng());
+            let server_x_pub = X25519PublicKey::from(&server_x_priv);
+            let shared_secret = server_x_priv.diffie_hellman(&client_x_pub);
+            let okm = derive_hkdf_sha512_32(
+                PAIR_VERIFY_ENCRYPT_SALT,
+                shared_secret.as_bytes(),
+                PAIR_VERIFY_ENCRYPT_INFO,
+            )
+            .unwrap();
+            let pv_cipher = ChaCha20Poly1305::new(Key::from_slice(&okm));
+
+            let m2 = if cfg.omit_encrypted_data {
+                test_serialize_tlv8(&[
+                    (TLV_STATE, &[0x02]),
+                    (TLV_PUBLIC_KEY, server_x_pub.as_bytes()),
+                ])
+            } else {
+                let mut signbuf = Vec::new();
+                signbuf.extend_from_slice(server_x_pub.as_bytes());
+                signbuf.extend_from_slice(cfg.server_identifier.as_bytes());
+                signbuf.extend_from_slice(client_x_pub.as_bytes());
+                let mut sig_bytes = cfg.server_signing_key.sign(&signbuf).to_bytes();
+                if cfg.tamper_signature {
+                    sig_bytes[0] ^= 0x80;
+                }
+                let m2_plain = test_serialize_tlv8(&[
+                    (TLV_IDENTIFIER, cfg.server_identifier.as_bytes()),
+                    (TLV_SIGNATURE, &sig_bytes),
+                ]);
+                let m2_ct = pv_cipher
+                    .encrypt(
+                        Nonce::from_slice(PV_MSG02_NONCE),
+                        Payload {
+                            msg: &m2_plain,
+                            aad: b"",
+                        },
+                    )
+                    .unwrap();
+                test_serialize_tlv8(&[
+                    (TLV_STATE, &[0x02]),
+                    (TLV_PUBLIC_KEY, server_x_pub.as_bytes()),
+                    (TLV_ENCRYPTED_DATA, &m2_ct),
+                ])
+            };
+            test_write_frame(
+                &mut sock,
+                test_pairing_data_frame("verifyManualPairing", &m2, 1),
+            )
+            .await;
+
+            // 3. PV-Msg03 -> verify client signature -> send PV-Msg04
+            let Some(m3_frame) = test_read_frame(&mut sock).await else {
+                return;
+            };
+            let m3 = test_extract_tlv_from_frame(&m3_frame);
+            assert_eq!(tlv_state(&m3), Some(0x03));
+            let m3_ct = tlv_collect(&m3, TLV_ENCRYPTED_DATA);
+            let m3_plain = pv_cipher
+                .decrypt(
+                    Nonce::from_slice(b"\x00\x00\x00\x00PV-Msg03"),
+                    Payload {
+                        msg: &m3_ct,
+                        aad: b"",
+                    },
+                )
+                .expect("decrypt PV-Msg03");
+            let m3_entries = parse_tlv8(&m3_plain).unwrap();
+            let client_id = tlv_collect(&m3_entries, TLV_IDENTIFIER);
+            let client_sig_bytes: [u8; 64] = tlv_collect(&m3_entries, TLV_SIGNATURE)
+                .as_slice()
+                .try_into()
+                .unwrap();
+            let mut client_signbuf = Vec::new();
+            client_signbuf.extend_from_slice(client_x_pub.as_bytes());
+            client_signbuf.extend_from_slice(&client_id);
+            client_signbuf.extend_from_slice(server_x_pub.as_bytes());
+            cfg.expected_client_vk
+                .verify_strict(&client_signbuf, &Signature::from_bytes(&client_sig_bytes))
+                .expect("valid client PV-Msg03 signature");
+
+            let m4 = test_serialize_tlv8(&[(TLV_STATE, &[0x04])]);
+            test_write_frame(
+                &mut sock,
+                test_pairing_data_frame("verifyManualPairing", &m4, 2),
+            )
+            .await;
+
+            // 4. Observe whether client sends createListener (streamEncrypted) or closes cleanly.
+            let Some(next_frame) = test_read_frame(&mut sock).await else {
+                return;
+            };
+            if let Some(ct_b64) = next_frame["message"]["streamEncrypted"]["_0"].as_str() {
+                seen_flag.store(true, Ordering::SeqCst);
+                let ct = base64::engine::general_purpose::STANDARD
+                    .decode(ct_b64)
+                    .unwrap();
+                let mut client_key = [0u8; 32];
+                Hkdf::<Sha512>::new(None, shared_secret.as_bytes())
+                    .expand(b"ClientEncrypt-main", &mut client_key)
+                    .unwrap();
+                let mut server_key = [0u8; 32];
+                Hkdf::<Sha512>::new(None, shared_secret.as_bytes())
+                    .expand(b"ServerEncrypt-main", &mut server_key)
+                    .unwrap();
+                let client_cipher = ChaCha20Poly1305::new(Key::from_slice(&client_key));
+                let server_cipher = ChaCha20Poly1305::new(Key::from_slice(&server_key));
+                let nonce = [0u8; 12];
+                let req_plain = client_cipher
+                    .decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad: b"" })
+                    .expect("decrypt createListener");
+                let req_json: serde_json::Value = serde_json::from_slice(&req_plain).unwrap();
+                assert!(req_json["request"]["_0"]["createListener"].is_object());
+
+                let resp_plain = serde_json::to_vec(&serde_json::json!({
+                    "response": {
+                        "_1": {
+                            "createListener": { "port": 0 }
+                        }
+                    }
+                }))
+                .unwrap();
+                let resp_ct = server_cipher
+                    .encrypt(
+                        Nonce::from_slice(&nonce),
+                        Payload {
+                            msg: &resp_plain,
+                            aad: b"",
+                        },
+                    )
+                    .unwrap();
+                test_write_frame(
+                    &mut sock,
+                    serde_json::json!({
+                        "message": {
+                            "streamEncrypted": {
+                                "_0": base64::engine::general_purpose::STANDARD.encode(resp_ct)
+                            }
+                        },
+                        "originatedBy": "device",
+                        "sequenceNumber": 3
+                    }),
+                )
+                .await;
+            }
+        });
+
+        (addr, create_listener_seen, handle)
+    }
+
+    #[tokio::test]
+    async fn pair_remote_verifies_ps_msg06_and_persists_peer_identity() {
+        let phone_sk = test_signing_key(0x11);
+        let expected_pk_hex = encode_hex(phone_sk.verifying_key().as_bytes());
+        let peer_id = "peer-account-setup-001";
+        let peer_udid = "00008140-00AABBCC11223344";
+
+        let (addr, server) =
+            spawn_mock_pair_setup_server(phone_sk, peer_id, peer_udid, "482913", false).await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let store = RemotePairingStore::new(tmp.path().join("rp-setup"));
+        let ep = parse_remote_ios_host(&format!("127.0.0.1:{}", addr.port())).unwrap();
+
+        let outcome = pair_remote(
+            &ep,
+            None,
+            &store,
+            |_| {},
+            || async { Ok("482913".to_string()) },
+        )
+        .await
+        .expect("genuine PS-Msg06 pair_remote must succeed");
+
+        assert!(!outcome.already_paired);
+        assert_eq!(outcome.record.udid, peer_udid);
+        assert_eq!(
+            outcome.record.peer_public_key.as_deref(),
+            Some(expected_pk_hex.as_str())
+        );
+        assert_eq!(outcome.record.peer_identifier.as_deref(), Some(peer_id));
+
+        let listed = store.list().unwrap();
+        assert_eq!(listed, vec![outcome.record]);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pair_remote_rejects_tampered_ps_msg06_signature_and_saves_nothing() {
+        let phone_sk = test_signing_key(0x12);
+        let (addr, server) = spawn_mock_pair_setup_server(
+            phone_sk,
+            "peer-account-tampered",
+            "00008140-00AABBCC11223355",
+            "654321",
+            true,
+        )
+        .await;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let store = RemotePairingStore::new(tmp.path().join("rp-setup-bad"));
+        let ep = parse_remote_ios_host(&format!("127.0.0.1:{}", addr.port())).unwrap();
+
+        let err = pair_remote(
+            &ep,
+            None,
+            &store,
+            |_| {},
+            || async { Ok("654321".to_string()) },
+        )
+        .await
+        .expect_err("tampered PS-Msg06 signature must fail closed");
+        assert_eq!(err.code, "peer_identity_mismatch");
+        assert!(store.list().unwrap().is_empty());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pair_verify_genuine_pv_msg02_succeeds_and_reaches_create_listener() {
+        use std::sync::atomic::Ordering;
+
+        let phone_sk = test_signing_key(0x22);
+        let peer_id = "iphone-peer-genuine-42";
+        let peer_udid = "00008140-0022334455667788";
+
+        let tmp = tempfile::tempdir().unwrap();
+        let store = RemotePairingStore::new(tmp.path().join("rp-pv-ok"));
+        let host_name = store.host_name().unwrap();
+        let pf = RpPairingFile::generate(&host_name);
+        let rp_bytes = serialize_rp_pairing_file_quiet(&pf);
+
+        let (addr, create_listener_seen, server) =
+            spawn_mock_pair_verify_server(MockPairVerifyConfig {
+                server_signing_key: phone_sk.clone(),
+                server_identifier: peer_id.to_string(),
+                handshake_udid: Some(peer_udid.to_string()),
+                tamper_signature: false,
+                omit_encrypted_data: false,
+                expected_client_vk: pf.e_public_key,
+            })
+            .await;
+
+        let record = RemotePairingRecord {
+            udid: peer_udid.to_string(),
+            host: Some("127.0.0.1".to_string()),
+            port: addr.port(),
+            name: Some("Genuine iPhone".to_string()),
+            model: Some("iPhone18,4".to_string()),
+            peer_public_key: Some(encode_hex(phone_sk.verifying_key().as_bytes())),
+            peer_identifier: Some(peer_id.to_string()),
+            paired_at_unix: 1_700_000_000,
+        };
+        store.save_record(&record, &rp_bytes).unwrap();
+
+        let ep = parse_remote_ios_host(&format!("127.0.0.1:{}", addr.port())).unwrap();
+        let opener = remote_net_opener(ep, None, store.clone()).unwrap();
+        let err = opener()
+            .await
+            .err()
+            .expect("mock returns port 0 after createListener");
+        assert_eq!(err.code, "transport");
+        assert!(
+            create_listener_seen.load(Ordering::SeqCst),
+            "genuine PV-Msg02 must pass verification and proceed to createListener"
+        );
+        server.await.unwrap();
+
+        // Also confirm pair_remote reuse succeeds as already_paired with genuine PV-Msg02.
+        let (addr2, seen2, server2) = spawn_mock_pair_verify_server(MockPairVerifyConfig {
+            server_signing_key: phone_sk.clone(),
+            server_identifier: peer_id.to_string(),
+            handshake_udid: Some(peer_udid.to_string()),
+            tamper_signature: false,
+            omit_encrypted_data: false,
+            expected_client_vk: pf.e_public_key,
+        })
+        .await;
+        let record2 = RemotePairingRecord {
+            port: addr2.port(),
+            ..record
+        };
+        store.save_record(&record2, &rp_bytes).unwrap();
+        let ep2 = parse_remote_ios_host(&format!("127.0.0.1:{}", addr2.port())).unwrap();
+        let reuse = pair_remote(
+            &ep2,
+            None,
+            &store,
+            |_| {},
+            || async { panic!("reuse must not prompt for PIN") },
+        )
+        .await
+        .expect("genuine reuse pair_remote must succeed");
+        assert!(reuse.already_paired);
+        assert_eq!(
+            reuse.record.peer_public_key.as_deref(),
+            Some(encode_hex(phone_sk.verifying_key().as_bytes()).as_str())
+        );
+        assert!(!seen2.load(Ordering::SeqCst));
+        server2.await.unwrap();
+
+        // Impostor presenting a wrong-key PV-Msg02 during pair_remote reuse MUST fail closed.
+        let impostor_sk = test_signing_key(0xEE);
+        let (addr3, seen3, server3) = spawn_mock_pair_verify_server(MockPairVerifyConfig {
+            server_signing_key: impostor_sk,
+            server_identifier: peer_id.to_string(),
+            handshake_udid: Some(peer_udid.to_string()),
+            tamper_signature: false,
+            omit_encrypted_data: false,
+            expected_client_vk: pf.e_public_key,
+        })
+        .await;
+        let record3 = RemotePairingRecord {
+            port: addr3.port(),
+            ..reuse.record.clone()
+        };
+        store.save_record(&record3, &rp_bytes).unwrap();
+        let ep3 = parse_remote_ios_host(&format!("127.0.0.1:{}", addr3.port())).unwrap();
+        let reuse_err = pair_remote(
+            &ep3,
+            None,
+            &store,
+            |_| {},
+            || async { panic!("impostor reuse must fail closed instead of re-pairing") },
+        )
+        .await
+        .expect_err("impostor PV-Msg02 on pair_remote reuse must fail closed");
+        assert_eq!(reuse_err.code, "peer_identity_mismatch");
+        assert!(!seen3.load(Ordering::SeqCst));
+        server3.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pair_verify_rejects_impostor_and_malformed_pv_msg02_before_create_listener() {
+        use std::sync::atomic::Ordering;
+
+        let paired_sk = test_signing_key(0x41);
+        let impostor_sk = test_signing_key(0x99);
+        let peer_id = "iphone-peer-expected";
+        let peer_udid = "00008140-0099887766554433";
+
+        enum Case {
+            WrongKey,
+            TamperedSignature,
+            WrongIdentifier,
+            MissingEncryptedData,
+            WrongHandshakeUdid,
+        }
+
+        for (label, case) in [
+            ("wrong Ed25519 key", Case::WrongKey),
+            ("tampered PV-Msg02 signature", Case::TamperedSignature),
+            ("wrong peer_identifier", Case::WrongIdentifier),
+            ("missing PV-Msg02 EncryptedData", Case::MissingEncryptedData),
+            ("unexpected handshake UDID", Case::WrongHandshakeUdid),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let store = RemotePairingStore::new(tmp.path().join("rp-neg"));
+            let host_name = store.host_name().unwrap();
+            let pf = RpPairingFile::generate(&host_name);
+            let rp_bytes = serialize_rp_pairing_file_quiet(&pf);
+
+            let cfg = match case {
+                Case::WrongKey => MockPairVerifyConfig {
+                    server_signing_key: impostor_sk.clone(),
+                    server_identifier: peer_id.to_string(),
+                    handshake_udid: None,
+                    tamper_signature: false,
+                    omit_encrypted_data: false,
+                    expected_client_vk: pf.e_public_key,
+                },
+                Case::TamperedSignature => MockPairVerifyConfig {
+                    server_signing_key: paired_sk.clone(),
+                    server_identifier: peer_id.to_string(),
+                    handshake_udid: None,
+                    tamper_signature: true,
+                    omit_encrypted_data: false,
+                    expected_client_vk: pf.e_public_key,
+                },
+                Case::WrongIdentifier => MockPairVerifyConfig {
+                    server_signing_key: paired_sk.clone(),
+                    server_identifier: "different-peer-id".to_string(),
+                    handshake_udid: None,
+                    tamper_signature: false,
+                    omit_encrypted_data: false,
+                    expected_client_vk: pf.e_public_key,
+                },
+                Case::MissingEncryptedData => MockPairVerifyConfig {
+                    server_signing_key: paired_sk.clone(),
+                    server_identifier: peer_id.to_string(),
+                    handshake_udid: None,
+                    tamper_signature: false,
+                    omit_encrypted_data: true,
+                    expected_client_vk: pf.e_public_key,
+                },
+                Case::WrongHandshakeUdid => MockPairVerifyConfig {
+                    server_signing_key: paired_sk.clone(),
+                    server_identifier: peer_id.to_string(),
+                    handshake_udid: Some("00008140-WRONG-PHONE-UDID".to_string()),
+                    tamper_signature: false,
+                    omit_encrypted_data: false,
+                    expected_client_vk: pf.e_public_key,
+                },
+            };
+
+            let (addr, create_listener_seen, server) = spawn_mock_pair_verify_server(cfg).await;
+
+            let record = RemotePairingRecord {
+                udid: peer_udid.to_string(),
+                host: Some("127.0.0.1".to_string()),
+                port: addr.port(),
+                name: Some("Paired iPhone".to_string()),
+                model: Some("iPhone18,4".to_string()),
+                peer_public_key: Some(encode_hex(paired_sk.verifying_key().as_bytes())),
+                peer_identifier: Some(peer_id.to_string()),
+                paired_at_unix: 1_700_000_000,
+            };
+            store.save_record(&record, &rp_bytes).unwrap();
+
+            let ep = parse_remote_ios_host(&format!("127.0.0.1:{}", addr.port())).unwrap();
+            let opener = remote_net_opener(ep, None, store).unwrap();
+            let err = opener()
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("{label}: must fail closed"));
+            assert_eq!(
+                err.code, "peer_identity_mismatch",
+                "{label}: expected peer_identity_mismatch, got {} ({})",
+                err.code, err.message
+            );
+            server.await.unwrap();
+            assert!(
+                !create_listener_seen.load(Ordering::SeqCst),
+                "{label}: createListener must NEVER be sent to unverified peer"
+            );
+        }
+    }
+
+    #[test]
+    fn remote_net_opener_fails_closed_when_stored_peer_identity_is_missing_or_invalid() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = RemotePairingStore::new(tmp.path().join("rp-missing-pk"));
+        let host_name = store.host_name().unwrap();
+        let pf = RpPairingFile::generate(&host_name);
+        let rp_bytes = serialize_rp_pairing_file_quiet(&pf);
+        let valid_pk = encode_hex(test_signing_key(0x55).verifying_key().as_bytes());
+
+        for (label, peer_public_key, peer_identifier) in [
+            ("missing peer_public_key", None, Some("peer-1".to_string())),
+            ("missing peer_identifier", Some(valid_pk.clone()), None),
+            (
+                "malformed peer_public_key",
+                Some("not-hex".to_string()),
+                Some("peer-1".to_string()),
+            ),
+            (
+                "all-zero weak peer_public_key",
+                Some("00".repeat(32)),
+                Some("peer-1".to_string()),
+            ),
+        ] {
+            let record = RemotePairingRecord {
+                udid: "00008140-0011223344556677".to_string(),
+                host: Some("127.0.0.1".to_string()),
+                port: DEFAULT_REMOTE_PAIRING_PORT,
+                name: None,
+                model: None,
+                peer_public_key,
+                peer_identifier,
+                paired_at_unix: 1_700_000_000,
+            };
+            store.save_record(&record, &rp_bytes).unwrap();
+            let ep = parse_remote_ios_host("127.0.0.1").unwrap();
+            let err = remote_net_opener(ep, None, store.clone())
+                .err()
+                .unwrap_or_else(|| panic!("{label}: must fail closed"));
+            assert_eq!(err.code, "pairing", "{label}");
+            assert!(
+                err.message.contains("pair-remote"),
+                "{label}: message must direct user to re-pair with pair-remote"
+            );
+        }
     }
 }

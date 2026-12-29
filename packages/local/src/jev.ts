@@ -16,6 +16,7 @@ export interface JevAskOptions {
   fetch?: typeof globalThis.fetch;
   mayDispatch?: () => boolean;
   partial?: boolean;
+  acceptAnswers?: (answers: Record<string, JevAnswer>) => boolean;
 }
 
 export type JevFallbackFn = (
@@ -214,10 +215,16 @@ export async function jevAsk(
       else missing.push(k);
     }
     const answeredCount = Object.keys(usable).length;
-    const accepted = missing.length === 0 || (opts.partial === true && answeredCount > 0);
-    log({ ok: missing.length === 0, latency_ms: latencyMs, ...billed, answers: summarizeJevAnswers(usable) });
+    const accepted = opts.acceptAnswers
+      ? opts.acceptAnswers(usable)
+      : missing.length === 0 || (opts.partial === true && answeredCount > 0);
+    log({ ok: accepted && missing.length === 0, latency_ms: latencyMs, ...billed, answers: summarizeJevAnswers(usable) });
     if (accepted) return usable;
-    primaryError = new JevError(`the screen checker returned no answer for ${missing.join(", ")} (${purpose})`);
+    primaryError = new JevError(
+      missing.length > 0
+        ? `the screen checker returned no answer for ${missing.join(", ")} (${purpose})`
+        : `the screen checker returned no usable answer (${purpose})`,
+    );
   }
   const fallback = activeFallback();
   if (!fallback) throw primaryError;

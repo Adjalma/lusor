@@ -42,14 +42,25 @@ log = "0.4"
 # idevice logs through tracing; pairing and pasteboard calls run under a no-op subscriber.
 tracing = "0.1"
 rsa = "0.9"
+chacha20poly1305 = "0.10"
+ed25519-dalek = "3"
+hkdf = "0.12"
+sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
+base64 = "0.22"
+idevice-srp = "0.6"
+rand = "0.10"
 tempfile.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
+x25519-dalek = "3"
 
 [[example]]
 name = "lusor-iphone"

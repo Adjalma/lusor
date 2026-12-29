@@ -21,17 +21,19 @@ export const POPUP_SETTLE_MS = 600;
 export const BANNER_WAIT_MS = 1_000;
 export const BANNER_LOOKS = 10;
 
+const POPUP_BLOCKER_CRITERIA = {
+  passcode: "Passcode prompt (Enter Passcode / lock / keypad)",
+  faceid: "Face ID or Touch ID prompt",
+  sheet: "Full-width modal sheet with dimmed status-bar strip behind the clock",
+  alert: "Popup dialog or alert box over a dimmed screen",
+  banner: "System drop-down notification banner (e.g. incoming message, call, or alert) floating over the app at the top",
+  none: "None of those are present (normal app page, search screen, or keyboard)",
+} as const;
+
 const POPUP_BLOCKER: JevQuestion = {
   type: "choice",
   instructions: "Do you see any of these system overlays or popups covering the app in `screen`? Normal app UI (including search results cards, keyboards, and small status-bar pills like screen sharing or recording) is NOT a blocker.",
-  criteria: {
-    passcode: "Passcode prompt (Enter Passcode / lock / keypad)",
-    faceid: "Face ID or Touch ID prompt",
-    sheet: "Full-width modal sheet with dimmed status-bar strip behind the clock",
-    alert: "Popup dialog or alert box over a dimmed screen",
-    banner: "System drop-down notification banner (e.g. incoming message, call, or alert) floating over the app at the top",
-    none: "None of those are present (normal app page, search screen, or keyboard)",
-  },
+  criteria: POPUP_BLOCKER_CRITERIA,
 };
 const CLOSE_WORDS = "its ×, Close, Cancel, Dismiss, Not Now or Don't Allow button";
 const NOTICE_OK = "an OK or Got It button that only dismisses an informational notice (such as a status, offline, or 'Turn on Location Services' alert)";
@@ -45,14 +47,33 @@ const TOP_BANNER = "a system banner over the top of the screen";
 const SCREEN_POPUP = "a popup over the app";
 const SAME_PRESS_PT = 8;
 
-function blockerOf(a: Record<string, JevAnswer>, W: number, H: number): InterruptionSeen | null {
+type ParsedBlocker =
+  | { ok: true; choice: string; none: number; probabilities: Record<string, number> }
+  | { ok: false; error: string };
+
+function parseBlockerAnswer(a: Record<string, JevAnswer>): ParsedBlocker {
   const b = a.blocker;
-  const crit = Object.keys(POPUP_BLOCKER.type === "choice" ? POPUP_BLOCKER.criteria : {});
-  if (!b?.choice || !crit.includes(b.choice)) throw new JevError("the screen checker did not say what blocks the screen");
-  const ps = b.probabilities ?? {}, none = typeof ps.none === "number" ? ps.none : b.choice === "none" ? b.confidence : 1 - (b.confidence ?? NaN);
-  if (typeof none !== "number" || !Number.isFinite(none)) throw new JevError("the screen checker did not say how sure it is of what blocks the screen");
-  if (1 - none <= JEV_YES) return null;
-  const best = (b.choice !== "none" ? b.choice : crit.filter((k) => k !== "none").sort((x, y) => (ps[y] ?? 0) - (ps[x] ?? 0))[0]) ?? "alert";
+  if (!b?.choice || !Object.hasOwn(POPUP_BLOCKER_CRITERIA, b.choice)) {
+    return { ok: false, error: "the screen checker did not say what blocks the screen" };
+  }
+  const ps = b.probabilities && typeof b.probabilities === "object" && !Array.isArray(b.probabilities) ? b.probabilities : {};
+  const none = Object.hasOwn(ps, "none") && typeof ps.none === "number" ? ps.none : b.choice === "none" ? b.confidence : 1 - (b.confidence ?? NaN);
+  if (typeof none !== "number" || !Number.isFinite(none)) {
+    return { ok: false, error: "the screen checker did not say how sure it is of what blocks the screen" };
+  }
+  return { ok: true, choice: b.choice, none, probabilities: ps };
+}
+
+export function isUsableInterruptionAnswers(a: Record<string, JevAnswer>): boolean {
+  return parseBlockerAnswer(a).ok;
+}
+
+function blockerOf(a: Record<string, JevAnswer>, W: number, H: number): InterruptionSeen | null {
+  const parsed = parseBlockerAnswer(a);
+  if (!parsed.ok) throw new JevError(parsed.error);
+  if (1 - parsed.none <= JEV_YES) return null;
+  const crit = Object.keys(POPUP_BLOCKER_CRITERIA);
+  const best = (parsed.choice !== "none" ? parsed.choice : crit.filter((k) => k !== "none").sort((x, y) => (parsed.probabilities[y] ?? 0) - (parsed.probabilities[x] ?? 0))[0]) ?? "alert";
   if (best === "banner") return { name: TOP_BANNER, banner: true };
   const kind: InterruptionKind = best === "passcode" || best === "faceid" ? best : "modal";
   return { name: BLOCKER_NAME[kind], kind, press: boxedClose(a, W, H) };
@@ -70,7 +91,12 @@ function boxedClose(a: Record<string, JevAnswer>, W: number, H: number): Interru
 /** One frame the checker judges, with its size in the tap units a press is sent in. */
 export interface InterruptionFrame { shot: JevImage; size: { width: number; height: number }; prefetch?: true; signal?: AbortSignal }
 export interface InterruptionJev {
-  ask(purpose: string, images: Record<string, JevImage>, questions: Record<string, JevQuestion>, opts?: { partial?: boolean; signal?: AbortSignal }): Promise<Record<string, JevAnswer>>;
+  ask(
+    purpose: string,
+    images: Record<string, JevImage>,
+    questions: Record<string, JevQuestion>,
+    opts?: { partial?: boolean; signal?: AbortSignal; acceptAnswers?: (answers: Record<string, JevAnswer>) => boolean },
+  ): Promise<Record<string, JevAnswer>>;
 }
 
 export async function jevInterruption(f: InterruptionFrame, checker: InterruptionJev): Promise<InterruptionSeen | null> {
@@ -78,7 +104,7 @@ export async function jevInterruption(f: InterruptionFrame, checker: Interruptio
     blocker: POPUP_BLOCKER,
     close: { type: "box", instructions: POPUP_CLOSE },
     shown: { type: "noul", instructions: POPUP_CLOSE_SHOWN },
-  }, { partial: true, ...(f.signal ? { signal: f.signal } : {}) });
+  }, { partial: true, acceptAnswers: isUsableInterruptionAnswers, ...(f.signal ? { signal: f.signal } : {}) });
   return blockerOf(a, f.size.width, f.size.height);
 }
 
