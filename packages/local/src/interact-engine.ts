@@ -1,6 +1,12 @@
 import { PRESS_KEYS, type OnlyFilter, type PressKey, type Verbosity } from "@lusor/format";
 import type { JevAnswer, JevImage, JevQuestion } from "./checker.js";
-import type { DeviceDetails } from "./device-driver.js";
+import {
+  androidPermissionPromptTypeError,
+  isAndroidPermissionPrompt,
+  type DeviceDetails,
+  type ForegroundApp,
+  type ForegroundAppUnsupported,
+} from "./device-driver.js";
 import {
   observedRoute,
   resolveDeviceProfile,
@@ -438,6 +444,7 @@ export interface InteractTransport<E extends InteractElement = InteractElement> 
   screenshotReadMode?: ProfileReadMode | (() => ProfileReadMode);
   profile?: DeviceProfile | ((signal?: AbortSignal) => DeviceProfile | Promise<DeviceProfile>);
   deviceDetails?(signal?: AbortSignal): Promise<DeviceDetails | null>;
+  foregroundApp?(signal?: AbortSignal): Promise<ForegroundApp | ForegroundAppUnsupported | null>;
   routeFacts?(): InteractRouteFacts;
   dispatch(request: InteractDispatchRequest, signal?: AbortSignal): Promise<InteractDispatchOutcome<E>>;
   readScreen(options: { fresh: InteractReadFresh; afterAction?: boolean; raw?: boolean; observational?: boolean; projection?: InteractReadProjection }, signal?: AbortSignal): Promise<InteractScreenInput<E>>;
@@ -1623,6 +1630,18 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
     const extracted = extractTarget(input);
     if (extracted.kind === "error") return { ok: false, verb: "fill", error: extracted.error };
     const target = extracted.kind === "target" ? extracted.target : null;
+    if (target === null && this.platform === "android" && this.transport.foregroundApp) {
+      let front: ForegroundApp | ForegroundAppUnsupported | null = null;
+      try {
+        front = await raceAbort(this.transport.foregroundApp(sig), sig, "fill");
+      } catch (err) {
+        if (sig?.aborted) throw err;
+      }
+      throwIfAborted(sig, "fill");
+      if (front && "bundleId" in front && isAndroidPermissionPrompt(front.bundleId, front.activity)) {
+        return { ok: false, verb: "fill", error: androidPermissionPromptTypeError(front.bundleId) };
+      }
+    }
     const focused = target
       ? await this.focusTarget("fill", target, input, sig)
       : { ok: true as const, point: undefined, element: undefined, ref: undefined, semanticLabel: undefined, located: undefined, wheel: undefined };

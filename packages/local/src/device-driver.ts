@@ -273,6 +273,22 @@ export function foregroundId(answer: ForegroundApp | ForegroundAppUnsupported | 
   return answer && "bundleId" in answer ? answer.bundleId : "";
 }
 
+export const ANDROID_PERMISSION_PROMPT_PACKAGES: ReadonlySet<string> = new Set([
+  "com.google.android.permissioncontroller",
+  "com.android.permissioncontroller",
+  "com.google.android.packageinstaller",
+  "com.android.packageinstaller",
+]);
+
+export function isAndroidPermissionPrompt(pkg: string, activity?: string): boolean {
+  return ANDROID_PERMISSION_PROMPT_PACKAGES.has(pkg.trim().toLowerCase())
+    || (typeof activity === "string" && /grantpermissions/i.test(activity));
+}
+
+export function androidPermissionPromptTypeError(pkg: string): string {
+  return `type refused: an Android permission prompt (${pkg}) is in front; run state/snapshot and tap a choice explicitly, or use targeted fill`;
+}
+
 export interface DeviceDriver {
   dispatch(request: VerbRequest, signal?: AbortSignal): Promise<VerbOutcome>;
   capture(request: CaptureRequest, signal?: AbortSignal): Promise<CaptureOutcome>;

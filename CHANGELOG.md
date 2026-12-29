@@ -4,6 +4,27 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.19 (2026-12-29)
+
+### Added
+
+- **Opt-in Android input check in `lusor doctor` (`packages/cli`).** Added `--check-input` to `lusor doctor` to probe `input keyevent 0` and print remediation steps when an OEM device blocks `INJECT_EVENTS`. Default `lusor doctor` runs still send no device input. [#175](https://github.com/lusor-ai/lusor/pull/175) by [@jzx-bit](https://github.com/jzx-bit); fixes [#165](https://github.com/lusor-ai/lusor/issues/165) reported by [@juanjosezap](https://github.com/juanjosezap).
+- **Authenticated iOS 27 RemotePairing network transport (`crates/lusor-ios-native`).** Exposed authenticated iOS 27 RemotePairing network discovery and transport support in `lusor-ios-native` alongside `doctor` diagnostics.
+- **Lusor Earn waitlist link (`README.md`).** Added a link to the Lusor Earn waitlist (`https://lusor.ai/earn`) in `README.md`.
+
+### Changed
+
+- **Pi extension documentation and cleanup (`packages/pi`).** Updated `@lusor/pi-phone-use` to `0.5.3`, separated Pi Terminal and Pi Roam documentation, and removed the bundled `/lusor-rex` viewer wrapper from the Pi extension.
+
+### Security
+
+- **Android permission-prompt guard on bare untargeted typing (`crates/lusor-drivers`, `crates/lusor-cli`, `packages/local`, `apps/agent-service`).** Refused bare untargeted Android `type` and `fill` calls when an Android system permission controller, package installer, or `GrantPermissions` dialog is in front so blind typing cannot accept a permission dialog. Targeted `fill` keeps zero extra device calls and normal apps such as Termux continue working unchanged. Reported by [@juanjosezap](https://github.com/juanjosezap).
+
+### Fixed
+
+- **Attached Android popup windows in `uiautomator` dumps (`packages/local`).** Updated `AdbDriver` to query `uiautomator dump --windows` and merge the active window with its higher-layer application popups on display 0 so dropdowns and popup menus appear in local accessibility trees. Older Android builds fall back to single-window dumps. [#176](https://github.com/lusor-ai/lusor/pull/176) by [@jzx-bit](https://github.com/jzx-bit); fixes [#164](https://github.com/lusor-ai/lusor/issues/164) reported by [@Sohaibasif8532](https://github.com/Sohaibasif8532).
+- **Duplicate actionable iOS accessibility nodes (`apps/ios-wda`, `crates/lusor-ios-runner`).** Deduplicated identical actionable iOS accessibility nodes in `LusorCompressedTree` and `lusor-ios-runner` (`!isRoot && !fullTree`) while preserving distinct selection, enabled, and focus state and leaving `fullTree` unchanged. [#177](https://github.com/lusor-ai/lusor/pull/177) by [@rohitsux](https://github.com/rohitsux).
+
 ## 0.7.18 (2026-12-29)
 
 ### Added
@@ -77,7 +98,7 @@ with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sd
 
 ### Security
 
-- **POSIX shell denylist hardening (`apps/shared-adb-lib`).** Hardened `parse_chain` and `validate_command` to enforce POSIX single-quote and double-quote escape rules, reject newlines, carriage returns, NUL bytes, unclosed quotes, and unquoted or double-quoted shell expansions (`$(...)`, backticks, `${...}`, `$[...]`), expand blocked shell commands, and unwrap prefix wrappers (`env`, `command`, `builtin`, `nohup`, `time`, `nice`, `timeout`) with path and `--user` normalization. Reported by [@pruthvikx](https://github.com/pruthvikx).
+- **POSIX shell denylist hardening (`apps/shared-adb-lib`).** Hardened `parse_chain` and `validate_command` to enforce POSIX single-quote and double-quote escape rules, reject newlines, carriage returns, NUL bytes, unclosed quotes, and unquoted or double-quoted shell expansions (`$(...)`, backticks, `${...}`, `$[...]`), expand blocked shell commands, and unwrap prefix wrappers (`env`, `command`, `builtin`, `nohup`, `time`, `nice`, `timeout`) with path and `--user` normalization. Reported by Pruthvi ([@pruthvikx](https://github.com/pruthvikx)).
 
 ### Fixed
 

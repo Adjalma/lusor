@@ -22,7 +22,18 @@ use crate::uiautomator::{parse_uiautomator_hierarchy, ScreenSize};
 const START_ADB_HINT: &str = "Start the adb server (adb start-server) and reconnect your Android phone over Wi-Fi (adb connect or Wireless Debugging), USB, or an Android Emulator.";
 const DEFAULT_ADB_TIMEOUT: Duration = Duration::from_secs(20);
 const FORM_FACTOR_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const FOREGROUND_APP_TIMEOUT: Duration = Duration::from_secs(3);
 const FORM_FACTOR_PROBE_CMD: &str = r#"echo "ch=$(getprop ro.build.characteristics)"; echo "mf=$(getprop ro.product.manufacturer)"; echo "md=$(getprop ro.product.model)"; pm list features 2>/dev/null"#;
+/// Fixed `adb shell` command that reads the current resumed Android activity.
+pub const ANDROID_FOREGROUND_COMMAND: &str =
+    "dumpsys activity activities | grep -m1 -E 'topResumedActivity=|mResumedActivity:'";
+/// Android system packages that host runtime permission prompts.
+pub const ANDROID_PERMISSION_PROMPT_PACKAGES: &[&str] = &[
+    "com.google.android.permissioncontroller",
+    "com.android.permissioncontroller",
+    "com.google.android.packageinstaller",
+    "com.android.packageinstaller",
+];
 const MAX_ADB_OUTPUT_BYTES: u64 = 16 * 1024 * 1024;
 const CLEAR_FALLBACK_DEL_COUNT: usize = 200;
 const MAX_URL_CHARS: usize = 4_096;
@@ -109,6 +120,12 @@ pub enum AdbError {
     /// Output from `adb` could not be parsed.
     #[error("failed to parse adb output: {0}")]
     Parse(String),
+    /// Bare untargeted typing was refused because an Android permission prompt is in front.
+    #[error("{}", android_permission_prompt_type_error(package))]
+    PermissionPrompt {
+        /// Foreground Android package name of the active permission prompt.
+        package: String,
+    },
 }
 
 impl AdbError {
@@ -859,6 +876,116 @@ pub fn classify_apple_device(
     None
 }
 
+fn is_pkg_segment_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn is_activity_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$')
+}
+
+fn parse_foreground_component(stdout: &str, include_activity: bool) -> Option<&str> {
+    let bytes = stdout.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i + 3 < len {
+        if bytes[i] != b' ' || bytes[i + 1] != b'u' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 2;
+        let digits_start = j;
+        while j < len && bytes[j].is_ascii_digit() {
+            j += 1;
+        }
+        if j == digits_start || j >= len || bytes[j] != b' ' {
+            i += 1;
+            continue;
+        }
+        j += 1;
+        let pkg_start = j;
+        while j < len && is_pkg_segment_byte(bytes[j]) {
+            j += 1;
+        }
+        if j == pkg_start {
+            i += 1;
+            continue;
+        }
+        let mut dots = 0usize;
+        let mut pkg_ok = true;
+        while j < len && bytes[j] == b'.' {
+            j += 1;
+            let next_seg_start = j;
+            while j < len && is_pkg_segment_byte(bytes[j]) {
+                j += 1;
+            }
+            if j == next_seg_start {
+                pkg_ok = false;
+                break;
+            }
+            dots += 1;
+        }
+        if !pkg_ok || dots == 0 || j >= len || bytes[j] != b'/' {
+            i += 1;
+            continue;
+        }
+        let slash_pos = j;
+        if !include_activity {
+            return Some(&stdout[pkg_start..slash_pos]);
+        }
+        j += 1;
+        let act_start = j;
+        while j < len && is_activity_byte(bytes[j]) {
+            j += 1;
+        }
+        if j > act_start {
+            return Some(&stdout[pkg_start..j]);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Parses the foreground Android package name from `dumpsys activity activities` output.
+///
+/// Matches ` u<digits> <package>/` where `<package>` contains dot-separated `[A-Za-z0-9_]+`
+/// segments with at least one dot.
+#[must_use]
+pub fn parse_foreground_package(stdout: &str) -> Option<String> {
+    parse_foreground_component(stdout, false).map(ToString::to_string)
+}
+
+/// Parses the foreground Android `<package>/<activity>` component from `dumpsys activity activities` output.
+///
+/// Matches ` u<digits> <package>/<activity>` where `<package>` contains dot-separated
+/// `[A-Za-z0-9_]+` segments with at least one dot and `<activity>` matches `[A-Za-z0-9_.$]+`.
+#[must_use]
+pub fn parse_foreground_activity(stdout: &str) -> Option<String> {
+    parse_foreground_component(stdout, true).map(ToString::to_string)
+}
+
+/// Returns `true` when the foreground Android `package` or `activity` indicates an active
+/// runtime permission prompt.
+#[must_use]
+pub fn is_android_permission_prompt(package: &str, activity: Option<&str>) -> bool {
+    let pkg = package.trim();
+    if ANDROID_PERMISSION_PROMPT_PACKAGES
+        .iter()
+        .any(|candidate| pkg.eq_ignore_ascii_case(candidate))
+    {
+        return true;
+    }
+    activity.is_some_and(|act| act.to_ascii_lowercase().contains("grantpermissions"))
+}
+
+/// Formats the refusal message returned when bare untargeted typing hits an Android permission prompt.
+#[must_use]
+pub fn android_permission_prompt_type_error(package: &str) -> String {
+    format!(
+        "type refused: an Android permission prompt ({package}) is in front; run state/snapshot and tap a choice explicitly, or use targeted fill"
+    )
+}
+
 /// Parses stdout from `adb shell wm size`, preferring `Override size` over `Physical size`.
 #[must_use]
 pub fn parse_wm_size(stdout: &str) -> Option<ScreenSize> {
@@ -1482,6 +1609,72 @@ impl AdbClient {
             }
         }
         Ok(devices)
+    }
+
+    /// Reads the current foreground Android package and activity via a bounded `adb shell` query.
+    ///
+    /// Runs [`ANDROID_FOREGROUND_COMMAND`] with a timeout capped at 3 seconds. Treats empty
+    /// stdout or `grep` exit code `1` with no diagnostic stderr output as `Ok(None)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdbError::NotFound`], [`AdbError::Io`], [`AdbError::TimedOut`], or
+    /// [`AdbError::CommandFailed`] if `adb` fails to execute the foreground query.
+    pub fn foreground_app(&self) -> Result<Option<(String, Option<String>)>, AdbError> {
+        let fg_timeout = self.timeout.min(FOREGROUND_APP_TIMEOUT);
+        let output = self.run_raw_with_timeout(
+            &["shell", ANDROID_FOREGROUND_COMMAND],
+            "shell foreground app",
+            fg_timeout,
+        )?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !output.status.success() {
+            if output.status.code() == Some(1)
+                && stdout.trim().is_empty()
+                && stderr.trim().is_empty()
+            {
+                return Ok(None);
+            }
+            return Err(AdbError::CommandFailed {
+                command: "shell foreground app".to_string(),
+                code: output.status.code(),
+                detail: first_diagnostic_line(&stdout, &stderr, output.status.code()),
+            });
+        }
+        let Some(package) = parse_foreground_package(&stdout) else {
+            return Ok(None);
+        };
+        let activity = parse_foreground_activity(&stdout);
+        Ok(Some((package, activity)))
+    }
+
+    /// Reads the current foreground Android package name via [`Self::foreground_app`].
+    ///
+    /// # Errors
+    ///
+    /// Returns any [`AdbError`] reported by [`Self::foreground_app`].
+    pub fn foreground_package(&self) -> Result<Option<String>, AdbError> {
+        Ok(self.foreground_app()?.map(|(pkg, _)| pkg))
+    }
+
+    /// Refuses bare untargeted typing when an Android permission prompt is in the foreground.
+    ///
+    /// Fails open (`Ok(())`) when the foreground app cannot be read or is not a permission prompt.
+    /// Call only from bare untargeted `type` paths, never from [`Self::text`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AdbError::PermissionPrompt`] if [`Self::foreground_app`] reports an active
+    /// Android permission prompt.
+    pub fn guard_untargeted_type(&self) -> Result<(), AdbError> {
+        let Ok(Some((package, activity))) = self.foreground_app() else {
+            return Ok(());
+        };
+        if is_android_permission_prompt(&package, activity.as_deref()) {
+            return Err(AdbError::PermissionPrompt { package });
+        }
+        Ok(())
     }
 
     /// Reads the active display size via `adb shell wm size`.
@@ -3737,5 +3930,202 @@ exit 0"#,
             "expected 1 devices -l + 3 probes: {lines:?}"
         );
         assert!(!lines.iter().any(|l| l.contains("unauth-01")));
+    }
+
+    #[test]
+    fn parses_foreground_package_and_activity_from_dumpsys_output() {
+        let perm = "  topResumedActivity=ActivityRecord{1234abcd u0 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity t42}\n";
+        assert_eq!(
+            parse_foreground_package(perm).as_deref(),
+            Some("com.google.android.permissioncontroller")
+        );
+        assert_eq!(
+            parse_foreground_activity(perm).as_deref(),
+            Some("com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity")
+        );
+
+        let termux =
+            "  mResumedActivity: ActivityRecord{5678ef01 u10 com.termux/.app.TermuxActivity t12}\n";
+        assert_eq!(
+            parse_foreground_package(termux).as_deref(),
+            Some("com.termux")
+        );
+        assert_eq!(
+            parse_foreground_activity(termux).as_deref(),
+            Some("com.termux/.app.TermuxActivity")
+        );
+
+        let inner = "  mResumedActivity: ActivityRecord{abcd u0 com.vendor.security/com.vendor.security.GrantPermissionsActivity$Dialog t9}";
+        assert_eq!(
+            parse_foreground_package(inner).as_deref(),
+            Some("com.vendor.security")
+        );
+        assert_eq!(
+            parse_foreground_activity(inner).as_deref(),
+            Some("com.vendor.security/com.vendor.security.GrantPermissionsActivity$Dialog")
+        );
+
+        assert_eq!(parse_foreground_package(" u0 settings/.Main t1"), None);
+        assert_eq!(parse_foreground_package(" u0 com..bad/.Main t1"), None);
+        assert_eq!(parse_foreground_package(" u0 .leading.pkg/.Main t1"), None);
+        assert_eq!(parse_foreground_package(" u0 com.trailing./.Main t1"), None);
+        assert_eq!(parse_foreground_package(""), None);
+
+        let missing_activity = " u0 com.example.app/ t1";
+        assert_eq!(
+            parse_foreground_package(missing_activity).as_deref(),
+            Some("com.example.app")
+        );
+        assert_eq!(parse_foreground_activity(missing_activity), None);
+
+        let after_invalid = "✓ u0 nodot/Act u0 com.real.app/.Main t3";
+        assert_eq!(
+            parse_foreground_package(after_invalid).as_deref(),
+            Some("com.real.app")
+        );
+        assert_eq!(
+            parse_foreground_activity(after_invalid).as_deref(),
+            Some("com.real.app/.Main")
+        );
+    }
+
+    #[test]
+    fn classifies_android_permission_prompt_packages_and_grant_permissions_activities() {
+        for pkg in ANDROID_PERMISSION_PROMPT_PACKAGES {
+            assert!(is_android_permission_prompt(pkg, None));
+            assert!(is_android_permission_prompt(
+                &pkg.to_ascii_uppercase(),
+                None
+            ));
+        }
+
+        assert!(is_android_permission_prompt(
+            "com.vendor.security",
+            Some("com.vendor.security/com.vendor.security.perm.GrantPermissionsActivity")
+        ));
+        assert!(is_android_permission_prompt(
+            "com.vendor.security",
+            Some(".grantpermissionsdialog")
+        ));
+        assert!(!is_android_permission_prompt(
+            "com.termux",
+            Some("com.termux/.app.TermuxActivity")
+        ));
+        assert!(!is_android_permission_prompt(
+            "com.google.android.permissioncontroller.extra",
+            None
+        ));
+        assert!(!is_android_permission_prompt("", None));
+
+        assert_eq!(
+            android_permission_prompt_type_error("com.google.android.permissioncontroller"),
+            "type refused: an Android permission prompt (com.google.android.permissioncontroller) is in front; run state/snapshot and tap a choice explicitly, or use targeted fill"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn guard_untargeted_type_refuses_permission_prompts_and_fails_open_otherwise() {
+        let _guard = STUB_ADB_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let tmp = tempfile::tempdir().expect("tempdir");
+
+        let blocked_cases = [
+            (
+                "com.google.android.permissioncontroller",
+                "com.android.permissioncontroller.permission.ui.GrantPermissionsActivity",
+            ),
+            (
+                "com.android.permissioncontroller",
+                ".permission.ui.GrantPermissionsActivity",
+            ),
+            (
+                "com.google.android.packageinstaller",
+                ".permission.ui.GrantPermissionsActivity",
+            ),
+            (
+                "com.android.packageinstaller",
+                ".permission.ui.ManagePermissionsActivity",
+            ),
+            (
+                "com.vendor.security",
+                "com.vendor.security.GrantPermissionsActivity",
+            ),
+        ];
+
+        for (pkg, act) in blocked_cases {
+            let line = format!("  topResumedActivity=ActivityRecord{{abc u0 {pkg}/{act} t42}}");
+            let stub = write_stub_adb(tmp.path(), &format!("printf '%s\\n' '{line}'\nexit 0"));
+            let client = AdbClient::new("emu-1").with_adb_path(stub.display().to_string());
+
+            assert_eq!(
+                client.foreground_package().expect("foreground package"),
+                Some(pkg.to_string())
+            );
+            assert_eq!(
+                client.foreground_app().expect("foreground app"),
+                Some((pkg.to_string(), Some(format!("{pkg}/{act}"))))
+            );
+
+            let err = client
+                .guard_untargeted_type()
+                .expect_err("permission prompt must be refused");
+            match &err {
+                AdbError::PermissionPrompt { package } => assert_eq!(package, pkg),
+                other => panic!("expected PermissionPrompt for {pkg}, got {other:?}"),
+            }
+            assert_eq!(err.to_string(), android_permission_prompt_type_error(pkg));
+        }
+
+        let termux_stub = write_stub_adb(
+            tmp.path(),
+            "printf '  mResumedActivity: ActivityRecord{def u0 com.termux/.app.TermuxActivity t12}\\n'\nexit 0",
+        );
+        let termux_client =
+            AdbClient::new("emu-1").with_adb_path(termux_stub.display().to_string());
+        assert!(termux_client.guard_untargeted_type().is_ok());
+
+        let empty_ok_stub = write_stub_adb(tmp.path(), "exit 0");
+        let empty_ok_client =
+            AdbClient::new("emu-1").with_adb_path(empty_ok_stub.display().to_string());
+        assert_eq!(empty_ok_client.foreground_app().expect("empty ok"), None);
+        assert!(empty_ok_client.guard_untargeted_type().is_ok());
+
+        let grep_nomatch_stub = write_stub_adb(tmp.path(), "exit 1");
+        let grep_nomatch_client =
+            AdbClient::new("emu-1").with_adb_path(grep_nomatch_stub.display().to_string());
+        assert_eq!(
+            grep_nomatch_client.foreground_app().expect("grep exit 1"),
+            None
+        );
+        assert!(grep_nomatch_client.guard_untargeted_type().is_ok());
+
+        let adb_err_stub =
+            write_stub_adb(tmp.path(), "printf 'adb: device offline\\n' >&2\nexit 1");
+        let adb_err_client =
+            AdbClient::new("emu-1").with_adb_path(adb_err_stub.display().to_string());
+        assert!(matches!(
+            adb_err_client.foreground_app(),
+            Err(AdbError::CommandFailed { .. })
+        ));
+        assert!(adb_err_client.guard_untargeted_type().is_ok());
+
+        let text_log = tmp.path().join("text-calls.log");
+        let text_stub = write_stub_adb(
+            tmp.path(),
+            &format!(
+                "printf '%s\\n' \"$*\" >> \"{}\"\nexit 0",
+                text_log.display()
+            ),
+        );
+        let text_client = AdbClient::new("emu-1").with_adb_path(text_stub.display().to_string());
+        text_client.text("hello world").expect("text succeeds");
+        let logged = std::fs::read_to_string(&text_log).expect("read text log");
+        assert!(
+            !logged.contains("dumpsys"),
+            "text must not run dumpsys: {logged}"
+        );
+        assert!(logged.contains("input text hello%sworld"));
     }
 }

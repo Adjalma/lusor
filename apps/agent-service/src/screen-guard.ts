@@ -62,10 +62,16 @@ export const SEND_CHECKED_TOOLS: ReadonlySet<string> = new Set([
   "tap", "tap_element", "key", "type",
 ]);
 
+export const ANDROID_PERMISSION_PROMPT_SURFACES: ReadonlySet<string> = new Set([
+  "com.android.permissioncontroller",
+  "com.google.android.permissioncontroller",
+  "com.android.packageinstaller",
+  "com.google.android.packageinstaller",
+]);
+
 const SYSTEM_SURFACES: ReadonlySet<string> = new Set([
-  "android", "com.android.systemui", "com.android.permissioncontroller",
-  "com.google.android.permissioncontroller", "com.android.intentresolver", "com.android.packageinstaller",
-  "com.google.android.packageinstaller", "com.google.android.gms",
+  "android", "com.android.systemui", ...ANDROID_PERMISSION_PROMPT_SURFACES,
+  "com.android.intentresolver", "com.android.gms",
 ]);
 
 export type AndroidLockJudgment = "locked" | "unlocked" | "uncertain";
@@ -88,6 +94,47 @@ const LOCK_JEV_CHECK_MS = 10_000;
 const LOCK_STREAM_MAX_AGE_MS = 500;
 const SEND_TREE_READ_MS = 10_000;
 const FOREIGN_REFUSALS_BEFORE_ASK = 3;
+
+export function isAndroidPermissionPromptSurface(id: string): boolean {
+  const trimmed = id.trim();
+  if (!trimmed) return false;
+  if (trimmed.includes("GrantPermissions")) return true;
+  const pkg = trimmed.split("/", 1)[0] ?? trimmed;
+  return ANDROID_PERMISSION_PROMPT_SURFACES.has(pkg);
+}
+
+function nodePermissionPromptSurface(
+  node: Pick<StructuredNode, "resource_id" | "visibility_pct"> & { package_name?: string | null },
+): string {
+  if ((node.visibility_pct ?? 100) <= 0) return "";
+  const pkg = typeof node.package_name === "string" ? node.package_name.trim() : "";
+  if (pkg && isAndroidPermissionPromptSurface(pkg)) return pkg;
+  const resId = typeof node.resource_id === "string" ? node.resource_id.trim() : "";
+  if (resId) {
+    const colon = resId.indexOf(":");
+    if (colon > 0) {
+      const prefix = resId.slice(0, colon);
+      if (ANDROID_PERMISSION_PROMPT_SURFACES.has(prefix)) return prefix;
+    }
+  }
+  return "";
+}
+
+export function androidPermissionPromptSurfaceFromNodes(
+  nodes: ReadonlyArray<Pick<StructuredNode, "resource_id" | "visibility_pct"> & { package_name?: string | null }>,
+): string {
+  for (const n of nodes) {
+    const surface = nodePermissionPromptSurface(n);
+    if (surface) return surface;
+  }
+  return "";
+}
+
+export function nodesHaveAndroidPermissionPrompt(
+  nodes: ReadonlyArray<Pick<StructuredNode, "resource_id" | "visibility_pct"> & { package_name?: string | null }>,
+): boolean {
+  return androidPermissionPromptSurfaceFromNodes(nodes) !== "";
+}
 
 export function nodesHaveSystemUi(
   nodes: ReadonlyArray<Pick<StructuredNode, "resource_id" | "visibility_pct"> & { package_name?: string | null }>,
@@ -211,6 +258,7 @@ export interface DispatchActionRequest {
   signal?: AbortSignal;
   sendGateSkip?: SendGateSkip;
   isMutation?: boolean;
+  targetedType?: boolean;
   beforeSend?: () => Promise<void>;
 }
 
@@ -315,6 +363,7 @@ export interface ScreenGuardConfig {
   onRead: (read: ReadEvent) => void;
   screenshotsBlocked: () => boolean;
   isCurrentScreenSystemUi: () => boolean;
+  currentPermissionPromptSurface?: () => string;
   canJudgeLockScreen?: () => boolean;
   judgeLockScreen?: (shot: JevImage, signal?: AbortSignal) => Promise<AndroidLockJudgment>;
   currentConclusiveIosTree?: () => string | null;
@@ -584,17 +633,93 @@ export function createGuardedScreenDriver(raw: PresenceDriver, cfg: ScreenGuardC
     return { refusal: checker === "unlocked" ? null : PHONE_LOCKED, front };
   }
 
+  function hasExplicitTypeTarget(params: Record<string, unknown> | undefined): boolean {
+    if (!params) return false;
+    if (params.target !== undefined && params.target !== null && params.target !== "") return true;
+    if (typeof params.index === "number" && Number.isFinite(params.index)) return true;
+    if (params.bounds !== undefined && params.bounds !== null && params.bounds !== "") return true;
+    if (params.rect !== undefined && params.rect !== null && params.rect !== "") return true;
+    if (
+      typeof params.x === "number" &&
+      Number.isFinite(params.x) &&
+      typeof params.y === "number" &&
+      Number.isFinite(params.y)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function isTargetedTypeAction(req: DispatchActionRequest): boolean {
+    return (
+      req.targetedType === true ||
+      hasExplicitTypeTarget(req.dispatchParams) ||
+      hasExplicitTypeTarget(req.params)
+    );
+  }
+
+  function permissionPromptTypeRefusal(req: DispatchActionRequest, liveFront?: string): string | null {
+    if (cfg.platform !== "android") return null;
+    if (req.verb !== "type" && req.verb !== "type_secret") return null;
+    if (isTargetedTypeAction(req)) return null;
+
+    const live = liveFront?.trim() ?? "";
+    let surface = "";
+    if (live) {
+      if (!isAndroidPermissionPromptSurface(live)) return null;
+      surface = live;
+    } else {
+      const observed = cfg.currentPermissionPromptSurface?.()?.trim() ?? "";
+      if (!observed || !isAndroidPermissionPromptSurface(observed)) return null;
+      surface = observed;
+    }
+
+    console.error(
+      `[permission-prompt] ${JSON.stringify({
+        session_id: cfg.sessionId,
+        verb: req.verb,
+        surface,
+        source: live ? "live_foreground" : "observed_screen",
+      })}`,
+    );
+    return (
+      `refused bare untargeted typing while an Android permission prompt (${surface}) is showing; nothing was typed. ` +
+      "Typing without a target field can accidentally trigger a permission dialog button. " +
+      "Handle the prompt explicitly first (tap Allow/Don't allow or press Back), or pass an explicit target field."
+    );
+  }
+
   async function foreignAppRefusal(
     verb: string,
     params: Record<string, unknown>,
     signal?: AbortSignal,
     frontAsked?: string,
-  ): Promise<string | null> {
-    if (!cfg.ownAndroid || cfg.mechanicalRun || !FOREIGN_APP_VERBS.has(verb) || leavesApp(verb, params)) return null;
-    const asked = frontAsked ?? (cfg.deviceShell ? await cfg.foregroundNow(signal) : (cfg.knownApp() || await cfg.foregroundNow(signal)));
+  ): Promise<{ refusal: string | null; liveFront?: string }> {
+    if (!cfg.ownAndroid || cfg.mechanicalRun || !FOREIGN_APP_VERBS.has(verb) || leavesApp(verb, params)) {
+      return { refusal: null, liveFront: frontAsked };
+    }
+    let liveFront = frontAsked;
+    let asked: string;
+    if (frontAsked !== undefined) {
+      asked = frontAsked;
+    } else if (cfg.deviceShell) {
+      liveFront = await cfg.foregroundNow(signal);
+      asked = liveFront;
+    } else {
+      const known = cfg.knownApp();
+      if (known) {
+        asked = known;
+      } else {
+        liveFront = await cfg.foregroundNow(signal);
+        asked = liveFront;
+      }
+    }
     if (!asked && cfg.deviceShell) {
       console.error(`[foreign-app] ${JSON.stringify({ session_id: cfg.sessionId, verb, front: "", asked: false })}`);
-      return "couldn't confirm which app is showing; nothing was sent. A tap, swipe, typing or key goes only to an app this task opened.";
+      return {
+        refusal: "couldn't confirm which app is showing; nothing was sent. A tap, swipe, typing or key goes only to an app this task opened.",
+        liveFront,
+      };
     }
     const front = asked || cfg.knownApp();
     if (front && !isSystemSurface(front)) appUnderSurface = front;
@@ -602,24 +727,28 @@ export function createGuardedScreenDriver(raw: PresenceDriver, cfg: ScreenGuardC
     if (app && !cfg.hasTaskApp(app)) cfg.maybeAcceptTaskStartApp(app);
     if (!app || cfg.hasTaskApp(app)) {
       foreignRefusals = 0;
-      return null;
+      return { refusal: null, liveFront };
     }
     const refusals = ++foreignRefusals;
     console.error(`[foreign-app] ${JSON.stringify({ session_id: cfg.sessionId, verb, front, app, asked: asked !== "", refusals })}`);
     const refused = `the phone is showing ${app}, which this task didn't open; nothing was sent. `;
     if (refusals >= FOREIGN_REFUSALS_BEFORE_ASK) {
-      return (
-        refused +
-        `That is ${refusals} refused actions in a row: stop acting and call request_human now, e.g. question ` +
-        `"Another app came to the front of your phone. Should I go back and continue?" with options ["Continue", "Stop"].`
-      );
+      return {
+        refusal:
+          refused +
+          `That is ${refusals} refused actions in a row: stop acting and call request_human now, e.g. question ` +
+          `"Another app came to the front of your phone. Should I go back and continue?" with options ["Continue", "Stop"].`,
+        liveFront,
+      };
     }
     const reopen = cfg.reopenApp();
-    return (
-      refused +
-      "Don't act in it or look for another way through it (the shade, recents, the app-switch key): press Home, then " +
-      (reopen ? `open ${reopen} again.` : "open the app this task needs.")
-    );
+    return {
+      refusal:
+        refused +
+        "Don't act in it or look for another way through it (the shade, recents, the app-switch key): press Home, then " +
+        (reopen ? `open ${reopen} again.` : "open the app this task needs."),
+      liveFront,
+    };
   }
 
   async function guardedScreenAction(req: ToolSendCheckRequest): Promise<SendGateRefusal | null>;
@@ -693,7 +822,9 @@ export function createGuardedScreenDriver(raw: PresenceDriver, cfg: ScreenGuardC
     const lock = await lockScreenRefusal(req.verb, req.params, req.signal);
     if (lock.refusal) return { guarded: false, refused: lock.refusal } satisfies GuardedActionResult<VerbOutcome>;
     const foreign = await foreignAppRefusal(req.verb, req.params, req.signal, lock.front);
-    if (foreign) return { guarded: false, refused: foreign } satisfies GuardedActionResult<VerbOutcome>;
+    if (foreign.refusal) return { guarded: false, refused: foreign.refusal } satisfies GuardedActionResult<VerbOutcome>;
+    const permissionRefusal = permissionPromptTypeRefusal(req, foreign.liveFront);
+    if (permissionRefusal) return { guarded: false, refused: permissionRefusal } satisfies GuardedActionResult<VerbOutcome>;
 
     const callId = cfg.currentToolCallId();
     if (

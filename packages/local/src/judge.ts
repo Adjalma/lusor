@@ -9,7 +9,7 @@ import type {
   ClassifierQuestion,
   Usage,
 } from "@earendil-works/pi-ai";
-import { judgeSettings, type ImageHooks } from "./judge-config.js";
+import { judgeSettings, type ImageHooks, type JudgeResolvedConfig } from "./judge-config.js";
 
 type JsonObject = ClassifierContext["state"];
 
@@ -61,14 +61,9 @@ export function judgeUsageCost(modelId: string, usage: Pick<Usage, "input" | "ou
 
 const DEFAULT_TIMEOUT_MS = 3_000;
 
-interface JudgeConfig {
-  apiKey: string;
-  api: string;
-  model: ClassifierModel<ClassifierApi>;
-  header: [string, string] | null;
-}
-
-function judgeConfig(): JudgeConfig | null {
+function judgeConfig(): JudgeResolvedConfig | null {
+  const resolveConfig = judgeSettings().transport?.resolveConfig;
+  if (resolveConfig) return resolveConfig();
   const apiKey = process.env.LUSOR_JUDGE_API_KEY?.trim();
   const baseUrl = process.env.LUSOR_JUDGE_BASE_URL?.trim();
   const id = process.env.LUSOR_JUDGE_MODEL?.trim();
@@ -192,9 +187,12 @@ export function usageFromBody(body: unknown): Tokens | undefined {
   const top = rec(body);
   const result = rec(top?.result);
   const usage = rec(result?.usage) ?? rec(rec(result?.result)?.usage) ?? rec(top?.usage);
-  if (!usage || (usage.input_tokens === undefined && usage.output_tokens === undefined)) return undefined;
+  if (!usage) return undefined;
+  const rawInput = usage.input_tokens ?? usage.prompt_tokens;
+  const rawOutput = usage.output_tokens ?? usage.completion_tokens;
+  if (rawInput === undefined && rawOutput === undefined) return undefined;
   const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
-  return { input: count(usage.input_tokens), output: count(usage.output_tokens) };
+  return { input: count(rawInput), output: count(rawOutput) };
 }
 
 export function reportUsage(
@@ -231,6 +229,71 @@ export function reportUsage(
   return fields;
 }
 
+interface ParsedResponseBody {
+  usage?: Tokens;
+  model?: string;
+  requestId?: string;
+}
+
+interface RecordedCall {
+  attemptIndex: number;
+  requestedModel?: string;
+  requestId?: string;
+  body: Promise<ParsedResponseBody>;
+  reported: boolean;
+}
+
+function parseBodyMeta(body: unknown): ParsedResponseBody {
+  const usage = usageFromBody(body);
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    return { ...(usage ? { usage } : {}) };
+  }
+  const rawModel = "model" in body ? body.model : undefined;
+  const rawId = "id" in body ? body.id : undefined;
+  const model = typeof rawModel === "string" && rawModel.trim() ? rawModel.trim() : undefined;
+  const requestId = typeof rawId === "string" && rawId.trim() ? rawId.trim() : undefined;
+  return {
+    ...(usage ? { usage } : {}),
+    ...(model ? { model } : {}),
+    ...(requestId ? { requestId } : {}),
+  };
+}
+
+function parseRequestModel(init?: RequestInit): string | undefined {
+  if (typeof init?.body !== "string") return undefined;
+  try {
+    const parsed: unknown = JSON.parse(init.body);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) && "model" in parsed) {
+      const m = parsed.model;
+      if (typeof m === "string" && m.trim()) return m.trim();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function matchesModelId(reported: string, canonical: string): boolean {
+  return reported === canonical || reported.startsWith(`${canonical}-`) || reported.startsWith(`${canonical}:`);
+}
+
+function resolveCallModel(
+  call: RecordedCall,
+  parsed: ParsedResponseBody,
+  isLastAttempt: boolean,
+  primaryModelId: string,
+  answeredModel: string,
+  prices: Readonly<Record<string, JudgePrice>>,
+): string {
+  if (parsed.model && Object.hasOwn(prices, parsed.model)) return parsed.model;
+  if (call.requestedModel && Object.hasOwn(prices, call.requestedModel)) return call.requestedModel;
+  const fallbackId = isLastAttempt ? answeredModel : primaryModelId;
+  if ((!parsed.model || matchesModelId(parsed.model, fallbackId)) && Object.hasOwn(prices, fallbackId)) {
+    return fallbackId;
+  }
+  return parsed.model ?? call.requestedModel ?? fallbackId;
+}
+
 export async function judge(
   purpose: string,
   questions: Record<string, ClassifierQuestion>,
@@ -259,6 +322,126 @@ export async function judge(
   }
   const { apiKey, model } = config;
   let blocked = false;
+  const calls: RecordedCall[] = [];
+  let dispatchedCount = 0;
+  let finalFlushed = false;
+  let meteredCount = 0;
+  let totalInput = 0;
+  let totalOutput = 0;
+  let totalCost = 0;
+  let lastRequestId: string | undefined;
+  let anyUnpriced = false;
+  let anySinkError = false;
+
+  const recordAttemptUsage = (
+    modelId: string,
+    provider: string,
+    reported: Tokens | undefined,
+    requestId: string,
+    latencyMs: number,
+    isError: boolean,
+  ) => {
+    const fields = reportUsage(purpose, { id: modelId, provider }, reported, requestId, opts.onUsage, {
+      latencyMs,
+      isError,
+    });
+    if (!reported) return;
+    meteredCount++;
+    totalInput += reported.input;
+    totalOutput += reported.output;
+    if (typeof fields.cost_usd === "number") totalCost += fields.cost_usd;
+    lastRequestId = requestId;
+    if (fields.unpriced === true) anyUnpriced = true;
+    if (fields.usage_sink_error === true) anySinkError = true;
+  };
+
+  const summarizeBilling = (): { billed: Record<string, unknown>; inputTokens: number | null } => {
+    if (meteredCount === 0) return { billed: {}, inputTokens: null };
+    return {
+      billed: {
+        input_tokens: totalInput,
+        output_tokens: totalOutput,
+        cost_usd: totalCost,
+        request_id: lastRequestId,
+        ...(anyUnpriced ? { unpriced: true } : {}),
+        ...(anySinkError ? { usage_sink_error: true } : {}),
+      },
+      inputTokens: totalInput,
+    };
+  };
+
+  const flushPriorCalls = async (): Promise<void> => {
+    const pending = calls.filter((call) => !call.reported);
+    if (pending.length === 0) return;
+    for (const call of pending) call.reported = true;
+    const settled = await Promise.all(
+      pending.map(async (call) => ({
+        call,
+        parsed: await call.body.catch((): ParsedResponseBody => ({})),
+      })),
+    );
+    const prices = judgeSettings().prices;
+    const latencyMs = Date.now() - started;
+    for (const { call, parsed } of settled) {
+      if (!parsed.usage) continue;
+      const callModel = resolveCallModel(call, parsed, false, model.id, model.id, prices);
+      const callRequestId = call.requestId ?? parsed.requestId ?? randomUUID();
+      recordAttemptUsage(callModel, model.provider, parsed.usage, callRequestId, latencyMs, true);
+    }
+  };
+
+  const flushUsage = async (
+    latencyMs: number,
+    result: { model?: string; provider?: string; responseId?: string; stopReason: string; usage?: Usage } | null,
+  ): Promise<{ billed: Record<string, unknown>; inputTokens: number | null }> => {
+    finalFlushed = true;
+    const answeredModel = typeof result?.model === "string" && result.model.trim() ? result.model : model.id;
+    const answeredProvider = typeof result?.provider === "string" && result.provider.trim() ? result.provider : model.provider;
+    const prices = judgeSettings().prices;
+
+    if (calls.length === 0) {
+      if (result?.usage) {
+        const requestId = typeof result.responseId === "string" && result.responseId ? result.responseId : randomUUID();
+        recordAttemptUsage(
+          answeredModel,
+          answeredProvider,
+          { input: result.usage.input, output: result.usage.output },
+          requestId,
+          latencyMs,
+          result.stopReason !== "stop",
+        );
+      }
+    } else {
+      const pending = calls.filter((call) => !call.reported);
+      for (const call of pending) call.reported = true;
+      const settled = await Promise.all(
+        pending.map(async (call) => ({
+          call,
+          parsed: await call.body.catch((): ParsedResponseBody => ({})),
+        })),
+      );
+      for (const { call, parsed } of settled) {
+        const isLastAttempt = call.attemptIndex === dispatchedCount - 1;
+        const reported =
+          parsed.usage ??
+          (isLastAttempt && result?.usage ? { input: result.usage.input, output: result.usage.output } : undefined);
+        if (!reported) continue;
+        const callModel = resolveCallModel(call, parsed, isLastAttempt, model.id, answeredModel, prices);
+        const callProvider = isLastAttempt ? answeredProvider : model.provider;
+        const callRequestId =
+          call.requestId ??
+          parsed.requestId ??
+          (isLastAttempt && typeof result?.responseId === "string" && result.responseId ? result.responseId : undefined) ??
+          randomUUID();
+        const callIsError = isLastAttempt ? (result ? result.stopReason !== "stop" : true) : true;
+        recordAttemptUsage(callModel, callProvider, reported, callRequestId, latencyMs, callIsError);
+      }
+    }
+
+    return summarizeBilling();
+  };
+
+  let finalResult: { model?: string; provider?: string; responseId?: string; stopReason: string; usage?: Usage } | null = null;
   try {
     let hooks: ImageHooks = {};
     if (opts.image) {
@@ -283,13 +466,19 @@ export async function judge(
         return Promise.reject(new Error("dispatch_blocked"));
       }) as typeof globalThis.fetch;
     }
-    let requestId: string | undefined;
-    let bodyUsage: Promise<Tokens | undefined> = Promise.resolve(undefined);
     const dispatch = hooks.fetch ?? globalThis.fetch;
     hooks.fetch = (async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+      if (calls.length > 0) await flushPriorCalls();
+      const attemptIndex = dispatchedCount++;
+      const requestedModel = parseRequestModel(init);
       const response = await dispatch(input, init);
-      requestId = own?.requestId(response);
-      bodyUsage = response.clone().json().then(usageFromBody, () => undefined);
+      calls.push({
+        attemptIndex,
+        requestedModel,
+        requestId: own?.requestId(response),
+        body: response.clone().json().then(parseBodyMeta, (): ParsedResponseBody => ({})),
+        reported: false,
+      });
       return response;
     }) as typeof globalThis.fetch;
     const result = await classify(model, { state, questions }, {
@@ -299,20 +488,25 @@ export async function judge(
       maxRetries: 0,
       ...hooks,
     });
+    finalResult = result;
     const latencyMs = Date.now() - started;
-    const reported = await bodyUsage;
-    const billed = reportUsage(purpose, { id: model.id, provider: model.provider }, reported, requestId ?? randomUUID(), opts.onUsage,
-      { latencyMs, isError: result.stopReason !== "stop" });
+    const answeredModel = typeof result.model === "string" && result.model.trim() ? result.model : model.id;
+    const { billed, inputTokens } = await flushUsage(latencyMs, result);
     if (result.stopReason !== "stop") {
-      log({ ok: false, latency_ms: latencyMs, ...billed, error: blocked ? "dispatch_blocked" : errorKind(result.errorMessage, result.stopReason) });
+      log({ model: answeredModel, ok: false, latency_ms: latencyMs, ...billed, error: blocked ? "dispatch_blocked" : errorKind(result.errorMessage, result.stopReason) });
       return null;
     }
-    const inputTokens = reported?.input ?? null;
-    log({ ok: true, latency_ms: latencyMs, input_tokens: inputTokens, ...billed, answers: answerSummary(result.answers, questions) });
-    return { answers: result.answers, model: model.id, latencyMs, inputTokens };
-  } catch (error) {
-    log({ ok: false, latency_ms: Date.now() - started, error: blocked ? "dispatch_blocked" : "exception" });
+    log({ model: answeredModel, ok: true, latency_ms: latencyMs, input_tokens: inputTokens, ...billed, answers: answerSummary(result.answers, questions) });
+    return { answers: result.answers, model: answeredModel, latencyMs, inputTokens };
+  } catch {
+    const latencyMs = Date.now() - started;
+    const { billed } = finalFlushed ? summarizeBilling() : await flushUsage(latencyMs, null);
+    log({ ok: false, latency_ms: latencyMs, ...billed, error: blocked ? "dispatch_blocked" : "exception" });
     return null;
+  } finally {
+    if (!finalFlushed && calls.some((call) => !call.reported)) {
+      await flushUsage(Date.now() - started, finalResult);
+    }
   }
 }
 

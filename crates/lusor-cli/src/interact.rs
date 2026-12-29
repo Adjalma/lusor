@@ -1225,6 +1225,12 @@ impl InteractBackend for AdbBackend {
         self.client.tap(point.x, point.y).map_err(|e| e.to_string())
     }
 
+    fn check_untargeted_type(&mut self) -> Result<(), String> {
+        self.client
+            .guard_untargeted_type()
+            .map_err(|e| e.to_string())
+    }
+
     fn type_text(&mut self, text: &str, clear: bool) -> Result<(), String> {
         validate_text(text).map_err(|e| e.to_string())?;
         if clear {
@@ -2654,5 +2660,181 @@ mod tests {
             serde_json::from_str::<Value>(&seen[3].body).expect("key body"),
             json!({ "key": "back" })
         );
+    }
+
+    #[cfg(unix)]
+    fn write_stub_adb_for_interact(
+        dir: &Path,
+        log_path: &Path,
+        foreground_stdout: &str,
+        foreground_exit: i32,
+    ) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script_path = dir.join("adb-stub");
+        let ui_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hierarchy rotation="0"><node index="0" text="Search" resource-id="com.termux:id/input" class="android.widget.EditText" package="com.termux" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[40,120][680,220]" /></hierarchy>"#;
+        let script = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+case "$*" in
+  *"exec-out uiautomator dump /dev/tty"*)
+    printf '%s' '{xml}'
+    exit 0
+    ;;
+  *"shell wm size"*)
+    printf 'Physical size: 1080x2400\n'
+    exit 0
+    ;;
+  *"dumpsys activity activities"*)
+    printf '%s' '{fg}'
+    exit {fg_exit}
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+"#,
+            log = log_path.display(),
+            xml = ui_xml,
+            fg = foreground_stdout,
+            fg_exit = foreground_exit,
+        );
+        fs::write(&script_path, script).expect("write stub adb");
+        fs::set_permissions(&script_path, fs::Permissions::from_mode(0o755)).expect("chmod stub");
+        script_path
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adb_backend_bare_type_refuses_permission_prompts_without_sending_input_or_invalidating_snapshot(
+    ) {
+        let cases = [
+            (
+                "com.google.android.permissioncontroller",
+                "com.android.permissioncontroller.permission.ui.GrantPermissionsActivity",
+            ),
+            (
+                "com.android.permissioncontroller",
+                ".permission.ui.GrantPermissionsActivity",
+            ),
+            (
+                "com.google.android.packageinstaller",
+                ".permission.ui.GrantPermissionsActivity",
+            ),
+            (
+                "com.android.packageinstaller",
+                ".permission.ui.ManagePermissionsActivity",
+            ),
+            (
+                "com.vendor.security",
+                "com.vendor.security.GrantPermissionsActivity",
+            ),
+        ];
+
+        for (pkg, act) in cases {
+            let tmp = tempdir().expect("tempdir");
+            let log = tmp.path().join("adb.log");
+            let fg = format!("  topResumedActivity=ActivityRecord{{1234 u0 {pkg}/{act} t42}}\n");
+            let stub = write_stub_adb_for_interact(tmp.path(), &log, &fg, 0);
+            let client = AdbClient::new("emu-1").with_adb_path(stub.display().to_string());
+            let mut engine = InteractEngine::new(AdbBackend { client });
+
+            let (actions, single) = parse_direct_actions(
+                r#"[{"type":"state"},{"type":"type","text":"echo hi","clear":true}]"#,
+            )
+            .expect("parse");
+            let (body, code) = execute_direct_actions("and-1", &mut engine, &actions, single);
+            assert_eq!(code, EXIT_RUNTIME_ERROR, "expected refusal for {pkg}");
+            assert_eq!(body["success"], false);
+            assert!(
+                body["error"].as_str().unwrap_or("").contains(
+                    &lusor_drivers::adb::android_permission_prompt_type_error(pkg)
+                ),
+                "unexpected error for {pkg}: {body}"
+            );
+            assert_eq!(engine.seq(), 1);
+            assert!(
+                engine.active_snapshot().is_some(),
+                "snapshot must remain active after refusal for {pkg}"
+            );
+
+            let logged = fs::read_to_string(&log).expect("read log");
+            assert!(logged.contains("dumpsys activity activities"));
+            assert!(
+                !logged.contains("input text"),
+                "must not send input text for {pkg}: {logged}"
+            );
+            assert!(
+                !logged.contains("input keyevent") && !logged.contains("input keycombination"),
+                "must not clear focused input on refusal for {pkg}: {logged}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adb_backend_bare_type_allows_termux_and_empty_foreground_and_fill_skips_dumpsys() {
+        let termux_tmp = tempdir().expect("tempdir");
+        let termux_log = termux_tmp.path().join("adb.log");
+        let termux_stub = write_stub_adb_for_interact(
+            termux_tmp.path(),
+            &termux_log,
+            "  mResumedActivity: ActivityRecord{def u0 com.termux/.app.TermuxActivity t12}\n",
+            0,
+        );
+        let mut termux_engine = InteractEngine::new(AdbBackend {
+            client: AdbClient::new("emu-1").with_adb_path(termux_stub.display().to_string()),
+        });
+        let (type_actions, single) =
+            parse_direct_actions(r#"{"type":"type","text":"ls -la"}"#).expect("parse");
+        let (body, code) =
+            execute_direct_actions("and-2", &mut termux_engine, &type_actions, single);
+        assert_eq!(code, EXIT_OK, "termux bare type should succeed: {body}");
+        let termux_logged = fs::read_to_string(&termux_log).expect("read termux log");
+        assert!(termux_logged.contains("dumpsys activity activities"));
+        assert!(termux_logged.contains("input text ls%s\\-la"));
+
+        let empty_tmp = tempdir().expect("tempdir");
+        let empty_log = empty_tmp.path().join("adb.log");
+        let empty_stub = write_stub_adb_for_interact(empty_tmp.path(), &empty_log, "", 1);
+        let mut empty_engine = InteractEngine::new(AdbBackend {
+            client: AdbClient::new("emu-1").with_adb_path(empty_stub.display().to_string()),
+        });
+        let (empty_body, empty_code) =
+            execute_direct_actions("and-3", &mut empty_engine, &type_actions, single);
+        assert_eq!(
+            empty_code, EXIT_OK,
+            "empty foreground bare type should fail open: {empty_body}"
+        );
+        let empty_logged = fs::read_to_string(&empty_log).expect("read empty log");
+        assert!(empty_logged.contains("input text ls%s\\-la"));
+
+        let fill_tmp = tempdir().expect("tempdir");
+        let fill_log = fill_tmp.path().join("adb.log");
+        let fill_stub = write_stub_adb_for_interact(
+            fill_tmp.path(),
+            &fill_log,
+            "  topResumedActivity=ActivityRecord{1234 u0 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.ui.GrantPermissionsActivity t42}\n",
+            0,
+        );
+        let mut fill_engine = InteractEngine::new(AdbBackend {
+            client: AdbClient::new("emu-1").with_adb_path(fill_stub.display().to_string()),
+        });
+        let (fill_actions, fill_single) = parse_direct_actions(
+            r#"[{"type":"state"},{"type":"fill","ref":"e0","seq":1,"text":"hello","clear":false}]"#,
+        )
+        .expect("parse fill");
+        let (fill_body, fill_code) =
+            execute_direct_actions("and-4", &mut fill_engine, &fill_actions, fill_single);
+        assert_eq!(
+            fill_code, EXIT_OK,
+            "targeted fill should succeed: {fill_body}"
+        );
+        let fill_logged = fs::read_to_string(&fill_log).expect("read fill log");
+        assert!(
+            !fill_logged.contains("dumpsys"),
+            "targeted fill must run 0 foreground dumpsys calls: {fill_logged}"
+        );
+        assert!(fill_logged.contains("input tap 360 170"));
+        assert!(fill_logged.contains("input text hello"));
     }
 }

@@ -27,6 +27,7 @@ idevice = { version = "=0.1.69", default-features = false, features = [
   "tunnel_tcp_stack",
   "dvt",
   "tss",
+  "remote_pairing",
 ] }
 jktcp = { version = "=0.1.8", default-features = false }
 serde.workspace = true

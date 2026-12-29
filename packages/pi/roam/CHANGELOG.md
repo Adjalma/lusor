@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.3] (2026-12-29)
+
+### Changed
+
+- Aligned Pi Roam plugin version with `@lusor/pi-phone-use@0.5.3` and moved Pi Roam installation into its own dedicated section of the package README.
+
 ## [0.5.2] (2026-12-28)
 
 ### Changed

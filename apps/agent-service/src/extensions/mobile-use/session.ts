@@ -66,7 +66,8 @@ import { TREE_READS_NO_PICTURE, type ReadEvent, type ReadKind } from "@lusor/loc
 import { createGuardedPhoneDriver } from "../../device-driver-factory.js";
 import { mapShotImage } from "../../map-shot.js";
 import {
-  ANDROID_LOCK_CHECK, isSystemSurface, nodesHaveSystemUi, parseAndroidLockScreenAnswer,
+  ANDROID_LOCK_CHECK, androidPermissionPromptSurfaceFromNodes, isAndroidPermissionPromptSurface,
+  isSystemSurface, nodesHaveSystemUi, parseAndroidLockScreenAnswer,
   SCREENSHOT_EXPOSURE_ERROR, SEND_CHECKED_TOOLS, SYSTEM_UI,
   type AndroidLockJudgment, type GuardedPhoneDriver, type ScreenActionRequest,
 } from "../../screen-guard.js";
@@ -255,6 +256,15 @@ async function createSession(
       onRead: noteRead,
       screenshotsBlocked: () => screenshotsBlocked(),
       isCurrentScreenSystemUi: () => currentTreeSystemUi || readPolicy.observedApp() === SYSTEM_UI,
+      currentPermissionPromptSurface: () => {
+        const observed = readPolicy.observedApp();
+        if (observed && isAndroidPermissionPromptSurface(observed)) return observed;
+        if (readPolicy.front.observed) {
+          const front = readPolicy.front.app.trim();
+          if (front && isAndroidPermissionPromptSurface(front)) return front;
+        }
+        return currentTreePermissionPrompt;
+      },
       canJudgeLockScreen: () =>
         sessionCheckerProblem() === null && readPolicy.modeNow() !== "tree" && !screenshotsBlocked(),
       judgeLockScreen: async (shot, signal): Promise<AndroidLockJudgment> => {
@@ -681,6 +691,7 @@ async function createSession(
     committedReadSeq = -1;
     latestReadIsTree = false;
     currentTreeSystemUi = false;
+    currentTreePermissionPrompt = "";
     sendTreeFresh = false;
     readCacheEpoch++;
     readPolicy.invalidateFront();
@@ -699,6 +710,7 @@ async function createSession(
   const readIsCurrent = () => committedReadSeq === deviceMutationSeq;
   let latestReadIsTree = false;
   let currentTreeSystemUi = false;
+  let currentTreePermissionPrompt = "";
   const SEND_CACHE_MAX_AGE_MS = 1500;
   const STREAM_CAPTURE_TIMEOUT_MS = 25_000;
   let lastReadAtMs = 0;
@@ -764,6 +776,7 @@ async function createSession(
   function markDeviceMutation(alreadyBumpedSeq?: number): number {
     noteDeviceAction();
     currentTreeSystemUi = false;
+    currentTreePermissionPrompt = "";
     tapRowWatch = null;
     tapRowNote = undefined;
     sendTreeFresh = false;
@@ -2463,7 +2476,10 @@ async function createSession(
       get latestReadIsTree() { return latestReadIsTree; },
       set latestReadIsTree(value: typeof latestReadIsTree) {
         latestReadIsTree = value;
-        if (!value) currentTreeSystemUi = false;
+        if (!value) {
+          currentTreeSystemUi = false;
+          currentTreePermissionPrompt = "";
+        }
       },
       get SEND_CACHE_MAX_AGE_MS() { return SEND_CACHE_MAX_AGE_MS; },
       get STREAM_CAPTURE_TIMEOUT_MS() { return STREAM_CAPTURE_TIMEOUT_MS; },
@@ -2531,6 +2547,7 @@ async function createSession(
       set lastCaptureNodes(value: typeof lastCaptureNodes) {
         lastCaptureNodes = value;
         currentTreeSystemUi = nodesHaveSystemUi(value);
+        currentTreePermissionPrompt = androidPermissionPromptSurfaceFromNodes(value);
       },
       get captureCommitSeq() { return captureCommitSeq; },
       set captureCommitSeq(value: typeof captureCommitSeq) { captureCommitSeq = value; },

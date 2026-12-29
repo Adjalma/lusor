@@ -138,54 +138,12 @@ impl FilePairingStore {
 
     #[cfg(unix)]
     fn checked_dir(&self) -> Result<&Path> {
-        let bytes = self.dir.as_os_str().as_bytes();
-        let end = bytes
-            .iter()
-            .rposition(|&b| b != b'/')
-            .map_or(0, |last| last + 1);
-        let dir = &bytes[..end];
-        let clean = bytes.first() == Some(&b'/')
-            && !dir.is_empty()
-            && !dir.contains(&0)
-            && dir
-                .split(|&b| b == b'/')
-                .all(|part| part != b"." && part != b"..");
-        if !clean {
-            return Err(Error::new(
-                "pairing",
-                format!(
-                    "{PAIRING_DIR_ENV} must be an absolute path, other than / and with no . or .. part, not {}",
-                    self.dir.display()
-                ),
-            ));
-        }
-        Ok(Path::new(OsStr::from_bytes(dir)))
+        checked_store_dir(&self.dir, PAIRING_DIR_ENV)
     }
 
     #[cfg(any(not(unix), test))]
     fn checked_dir_portable(&self) -> Result<&Path> {
-        let mut has_normal = false;
-        let mut clean = self.dir.is_absolute();
-        for component in self.dir.components() {
-            match component {
-                Component::CurDir | Component::ParentDir => {
-                    clean = false;
-                    break;
-                }
-                Component::Normal(_) => has_normal = true,
-                Component::RootDir | Component::Prefix(_) => {}
-            }
-        }
-        if !clean || !has_normal {
-            return Err(Error::new(
-                "pairing",
-                format!(
-                    "{PAIRING_DIR_ENV} must be an absolute non-root path with no . or .. components, not {}",
-                    self.dir.display()
-                ),
-            ));
-        }
-        Ok(self.dir.as_path())
+        checked_store_dir_portable(&self.dir, PAIRING_DIR_ENV)
     }
 
     #[cfg(not(unix))]
@@ -194,7 +152,282 @@ impl FilePairingStore {
     }
 }
 
-fn record_name(udid: &str) -> Result<String> {
+#[cfg(unix)]
+pub(crate) fn checked_store_dir<'a>(dir_path: &'a Path, label: &str) -> Result<&'a Path> {
+    let bytes = dir_path.as_os_str().as_bytes();
+    let end = bytes
+        .iter()
+        .rposition(|&b| b != b'/')
+        .map_or(0, |last| last + 1);
+    let dir = &bytes[..end];
+    let clean = bytes.first() == Some(&b'/')
+        && !dir.is_empty()
+        && !dir.contains(&0)
+        && dir
+            .split(|&b| b == b'/')
+            .all(|part| part != b"." && part != b"..");
+    if !clean {
+        return Err(Error::new(
+            "pairing",
+            format!(
+                "{label} must be an absolute path, other than / and with no . or .. part, not {}",
+                dir_path.display()
+            ),
+        ));
+    }
+    Ok(Path::new(OsStr::from_bytes(dir)))
+}
+
+#[cfg(any(not(unix), test))]
+pub(crate) fn checked_store_dir_portable<'a>(dir_path: &'a Path, label: &str) -> Result<&'a Path> {
+    let mut has_normal = false;
+    let mut clean = dir_path.is_absolute();
+    for component in dir_path.components() {
+        match component {
+            Component::CurDir | Component::ParentDir => {
+                clean = false;
+                break;
+            }
+            Component::Normal(_) => has_normal = true,
+            Component::RootDir | Component::Prefix(_) => {}
+        }
+    }
+    if !clean || !has_normal {
+        return Err(Error::new(
+            "pairing",
+            format!(
+                "{label} must be an absolute non-root path with no . or .. components, not {}",
+                dir_path.display()
+            ),
+        ));
+    }
+    Ok(dir_path)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn checked_store_dir<'a>(dir_path: &'a Path, label: &str) -> Result<&'a Path> {
+    checked_store_dir_portable(dir_path, label)
+}
+
+pub(crate) fn validate_plain_filename(name: &str) -> Result<()> {
+    let valid = !name.is_empty()
+        && name.len() <= 160
+        && name != "."
+        && name != ".."
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    if !valid {
+        return Err(Error::new(
+            "pairing",
+            format!("invalid pairing store filename {name:?}"),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn read_secure_file(
+    dir_path: &Path,
+    label: &str,
+    name: &str,
+) -> Result<Option<Vec<u8>>> {
+    validate_plain_filename(name)?;
+    let dir = checked_store_dir(dir_path, label)?;
+    #[cfg(unix)]
+    {
+        let Some(dir_file) = open_dir(dir)? else {
+            return Ok(None);
+        };
+        let path = dir.join(name);
+        let opened = open_at(
+            &dir_file,
+            &c_name(name)?,
+            libc::O_RDONLY | libc::O_NONBLOCK,
+            0,
+        );
+        let mut file = match opened {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
+                return Err(refuse(&path, "a regular file"));
+            }
+            Err(e) => return Err(file_error("read", &path)(e)),
+        };
+        if !file
+            .metadata()
+            .map_err(file_error("read", &path))?
+            .is_file()
+        {
+            return Err(refuse(&path, "a regular file"));
+        }
+        let mut data = Vec::new();
+        file.read_to_end(&mut data)
+            .map_err(file_error("read", &path))?;
+        Ok(Some(data))
+    }
+    #[cfg(not(unix))]
+    {
+        if !check_dir_non_unix(dir)? {
+            return Ok(None);
+        }
+        let path = dir.join(name);
+        if !check_regular_file_non_unix(&path)? {
+            return Ok(None);
+        }
+        let data = fs::read(&path).map_err(file_error("read", &path))?;
+        Ok(Some(data))
+    }
+}
+
+pub(crate) fn write_secure_file(
+    dir_path: &Path,
+    label: &str,
+    name: &str,
+    bytes: &[u8],
+) -> Result<()> {
+    validate_plain_filename(name)?;
+    let dir = checked_store_dir(dir_path, label)?;
+    #[cfg(unix)]
+    {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(file_error("create", dir))?;
+        let Some(dir_file) = open_dir(dir)? else {
+            return Err(file_error("open", dir)(ErrorKind::NotFound.into()));
+        };
+        let path = dir.join(name);
+        let c_target = c_name(name)?;
+        match file_type_at(&dir_file, &c_target) {
+            Ok(kind) if kind == libc::S_IFREG => {}
+            Ok(_) => return Err(refuse(&path, "a regular file")),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(file_error("read", &path)(e)),
+        }
+        let temp_name = format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple());
+        let temp = dir.join(&temp_name);
+        let c_temp = c_name(&temp_name)?;
+        let mut file = open_at(
+            &dir_file,
+            &c_temp,
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
+            0o600,
+        )
+        .map_err(file_error("create", &temp))?;
+        let saved = file
+            .set_permissions(fs::Permissions::from_mode(0o600))
+            .and_then(|()| file.write_all(bytes))
+            .and_then(|()| file.sync_all())
+            .and_then(|()| rename_at(&dir_file, &c_temp, &c_target));
+        if let Err(e) = saved {
+            unlink_at(&dir_file, &c_temp);
+            return Err(file_error("write", &path)(e));
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(dir).map_err(file_error("create", dir))?;
+        if !check_dir_non_unix(dir)? {
+            return Err(file_error("open", dir)(ErrorKind::NotFound.into()));
+        }
+        let path = dir.join(name);
+        let existed = check_regular_file_non_unix(&path)?;
+        let temp_name = format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple());
+        let temp = dir.join(&temp_name);
+        let write_result = (|| -> std::io::Result<()> {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            drop(file);
+            if existed {
+                let meta = fs::symlink_metadata(&path)?;
+                if meta.file_type().is_symlink() || !meta.is_file() {
+                    return Err(std::io::Error::new(
+                        ErrorKind::InvalidInput,
+                        "destination is not a regular file",
+                    ));
+                }
+                fs::remove_file(&path)?;
+            }
+            fs::rename(&temp, &path)?;
+            Ok(())
+        })();
+        if let Err(e) = write_result {
+            let _ = fs::remove_file(&temp);
+            return Err(file_error("write", &path)(e));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn remove_secure_file(dir_path: &Path, label: &str, name: &str) -> Result<bool> {
+    validate_plain_filename(name)?;
+    let dir = checked_store_dir(dir_path, label)?;
+    #[cfg(unix)]
+    {
+        let Some(dir_file) = open_dir(dir)? else {
+            return Ok(false);
+        };
+        let path = dir.join(name);
+        let c_target = c_name(name)?;
+        match file_type_at(&dir_file, &c_target) {
+            Ok(kind) if kind == libc::S_IFREG => {
+                unlink_at_checked(&dir_file, &c_target).map_err(file_error("remove", &path))?;
+                Ok(true)
+            }
+            Ok(_) => Err(refuse(&path, "a regular file")),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(file_error("remove", &path)(e)),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if !check_dir_non_unix(dir)? {
+            return Ok(false);
+        }
+        let path = dir.join(name);
+        if !check_regular_file_non_unix(&path)? {
+            return Ok(false);
+        }
+        fs::remove_file(&path).map_err(file_error("remove", &path))?;
+        Ok(true)
+    }
+}
+
+pub(crate) fn secure_file_exists(dir_path: &Path, label: &str, name: &str) -> Result<bool> {
+    validate_plain_filename(name)?;
+    let dir = checked_store_dir(dir_path, label)?;
+    #[cfg(unix)]
+    {
+        let Some(dir_file) = open_dir(dir)? else {
+            return Ok(false);
+        };
+        let path = dir.join(name);
+        let c_target = c_name(name)?;
+        match file_type_at(&dir_file, &c_target) {
+            Ok(kind) if kind == libc::S_IFREG => Ok(true),
+            Ok(_) => Err(refuse(&path, "a regular file")),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(file_error("read", &path)(e)),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if !check_dir_non_unix(dir)? {
+            return Ok(false);
+        }
+        let path = dir.join(name);
+        check_regular_file_non_unix(&path)
+    }
+}
+
+pub(crate) fn record_name(udid: &str) -> Result<String> {
     let plain = !udid.is_empty()
         && udid.len() <= 128
         && udid
@@ -314,6 +547,14 @@ fn rename_at(dir: &File, from: &CStr, to: &CStr) -> std::io::Result<()> {
 fn unlink_at(dir: &File, name: &CStr) {
     // SAFETY: `dir` is an open directory fd and `name` is a valid NUL-terminated CStr.
     unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) };
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn unlink_at_checked(dir: &File, name: &CStr) -> std::io::Result<()> {
+    // SAFETY: `dir` is an open directory fd and `name` is a valid NUL-terminated CStr.
+    os_result(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) })?;
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -642,10 +883,10 @@ async fn new_pairing<S: PairingStore>(dev: &UsbmuxdDevice, store: &S) -> Result<
 }
 
 /// Aborts the task when dropped, before or while it is awaited.
-struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+pub(crate) struct AbortOnDrop<T>(pub(crate) tokio::task::JoinHandle<T>);
 
 impl<T> AbortOnDrop<T> {
-    async fn join(mut self) -> std::result::Result<T, tokio::task::JoinError> {
+    pub(crate) async fn join(mut self) -> std::result::Result<T, tokio::task::JoinError> {
         (&mut self.0).await
     }
 }

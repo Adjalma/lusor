@@ -20,7 +20,6 @@ import { cloudOnly, isLocal, runLusor, targetArgs } from "./local.ts";
 import { cloudOnlyMode, defined, device, mode, oneOf, taskId, waitSeconds, wdaUrl } from "./params.ts";
 import { CrawlOutput, MapOutput, ScrapeOutput, SearchOutput, type CrawlData, type MapData, type ScrapeData, type SearchData } from "./schemas.ts";
 import { isRecord, LocalCrawl, LocalScrape, readResponse, SearchStatus } from "./responses.ts";
-import { emitRexStatus, localRexDevice, syncRexPane } from "./rex.ts";
 import { track } from "./task.ts";
 
 const ADDRESS =
@@ -112,11 +111,10 @@ export function registerAppData(pi: ExtensionAPI): void {
             },
             { abortSignal: signal },
           );
-          return { id: started.id, liveViewUrl: started.liveViewUrl };
+          return started.id;
         },
         read: (scrapeId, readSignal) => client.getScrapeStatus(scrapeId, { abortSignal: readSignal }),
         running: (scrape) => scrape.status === "processing",
-        liveViewUrl: (scrape) => scrape.liveViewUrl,
         present: (id, status, finished) => scrapeResult(id, status, finished, signal),
       });
     },
@@ -174,11 +172,10 @@ export function registerAppData(pi: ExtensionAPI): void {
             }),
             { abortSignal: signal },
           );
-          return { id: started.id, liveViewUrl: started.liveViewUrl };
+          return started.id;
         },
         read: (crawlId, readSignal) => client.getCrawlStatus(crawlId, { abortSignal: readSignal }),
         running: (crawl) => crawl.status === "scraping",
-        liveViewUrl: (crawl) => crawl.liveViewUrl,
         present: (id, status, finished) => crawlResult(id, status, finished, params.offset ?? 0),
       });
     },
@@ -218,14 +215,13 @@ export function registerAppData(pi: ExtensionAPI): void {
           const body = { query: params.query, app: params.app, ...defined({ limit: params.limit, device: params.device }) };
           const started = await sendJson(client, "POST", "/v1/search", body, signal);
           if (!isRecord(started) || typeof started.id !== "string") throw new Error("The search started but its id did not come back. Do not start it again.");
-          return { id: started.id, liveViewUrl: typeof started.liveViewUrl === "string" ? started.liveViewUrl : undefined };
+          return started.id;
         },
         read: async (searchId, readSignal) => {
           const body = await sendJson(client, "GET", `/v1/search/${encodeURIComponent(searchId)}`, undefined, readSignal);
           return readResponse(SearchStatus, body, `Search ${searchId}`);
         },
         running: (search) => search.status === "processing",
-        liveViewUrl: (search) => search.liveViewUrl,
         present: searchResult,
       });
     },
@@ -251,29 +247,20 @@ async function localScrape(params: LocalScrapeParams, signal: AbortSignal | unde
   if (params.fresh_launch) throw new Error("fresh_launch works on Lusor Cloud only. A local scrape opens the app where it was left.");
   const formats = params.formats?.length ? params.formats : ["markdown"];
   const read = params.read ?? (formats.includes("screenshot") ? "hybrid" : undefined);
-  const rexDevice = localRexDevice(params);
-  if (rexDevice) syncRexPane({ device: rexDevice, reuseKey: "pi", force: true });
-  emitRexStatus("working", `Local scrape ${params.url}`);
-  try {
-    const { body } = await runLusor(
-      [
-        "scrape",
-        `--formats=${formats.join(",")}`,
-        ...(read ? [`--read=${read}`] : []),
-        ...(params.max_screens !== undefined ? [`--max-screens=${params.max_screens}`] : []),
-        ...targetArgs(params),
-        "--",
-        params.url,
-      ],
-      signal,
-    );
-    const scrape = readResponse(LocalScrape, body, "lusor scrape");
-    emitRexStatus(scrape.status === "completed" ? "done" : "error", `Local scrape ${scrape.status}`);
-    return scrapeResult(scrape.metadata?.scrapeId ?? "local", scrape, true, signal, true);
-  } catch (error) {
-    emitRexStatus("error", "Local scrape failed");
-    throw error;
-  }
+  const { body } = await runLusor(
+    [
+      "scrape",
+      `--formats=${formats.join(",")}`,
+      ...(read ? [`--read=${read}`] : []),
+      ...(params.max_screens !== undefined ? [`--max-screens=${params.max_screens}`] : []),
+      ...targetArgs(params),
+      "--",
+      params.url,
+    ],
+    signal,
+  );
+  const scrape = readResponse(LocalScrape, body, "lusor scrape");
+  return scrapeResult(scrape.metadata?.scrapeId ?? "local", scrape, true, signal, true);
 }
 
 const LOCAL_CRAWLS_KEPT = 5;
@@ -299,32 +286,23 @@ async function localCrawl(params: LocalCrawlParams, signal: AbortSignal | undefi
   }
   if (!params.url) throw new Error("Pass url to start a crawl.");
   if (params.include_paths || params.exclude_paths) throw new Error("include_paths and exclude_paths work on Lusor Cloud only.");
-  const rexDevice = localRexDevice(params);
-  if (rexDevice) syncRexPane({ device: rexDevice, reuseKey: "pi", force: true });
-  emitRexStatus("working", `Local crawl ${params.url}`);
-  try {
-    const { body } = await runLusor(
-      [
-        "crawl",
-        ...(params.limit !== undefined ? [`--limit=${params.limit}`] : []),
-        ...(params.max_depth !== undefined ? [`--max-depth=${params.max_depth}`] : []),
-        ...targetArgs(params),
-        "--",
-        params.url,
-      ],
-      signal,
-    );
-    const crawl = readResponse(LocalCrawl, body, "lusor crawl");
-    emitRexStatus(crawl.status === "completed" ? "done" : "error", `Local crawl ${crawl.status}`);
-    if (crawl.id) {
-      localCrawls.set(crawl.id, crawl);
-      for (const old of [...localCrawls.keys()].slice(0, -LOCAL_CRAWLS_KEPT)) localCrawls.delete(old);
-    }
-    return crawlResult(crawl.id ?? "local", crawl, true, params.offset ?? 0);
-  } catch (error) {
-    emitRexStatus("error", "Local crawl failed");
-    throw error;
+  const { body } = await runLusor(
+    [
+      "crawl",
+      ...(params.limit !== undefined ? [`--limit=${params.limit}`] : []),
+      ...(params.max_depth !== undefined ? [`--max-depth=${params.max_depth}`] : []),
+      ...targetArgs(params),
+      "--",
+      params.url,
+    ],
+    signal,
+  );
+  const crawl = readResponse(LocalCrawl, body, "lusor crawl");
+  if (crawl.id) {
+    localCrawls.set(crawl.id, crawl);
+    for (const old of [...localCrawls.keys()].slice(0, -LOCAL_CRAWLS_KEPT)) localCrawls.delete(old);
   }
+  return crawlResult(crawl.id ?? "local", crawl, true, params.offset ?? 0);
 }
 
 function scrapeFormats(names: string[] | undefined, schema: Record<string, unknown> | undefined): Lusor.ScrapeFormat[] {

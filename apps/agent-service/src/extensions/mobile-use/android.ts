@@ -348,8 +348,9 @@ export function registerAndroid(mobile: MobileSession): void {
             ...req.params,
             ...(targetElement ? textTargetParams(targetElement) : {}),
           };
+          const targetedType = Boolean(targetElement || req.element || req.ref || req.located || dctx?.fillElement);
           const r = await dispatchTypedVerb("type", wireParams, signal, {
-            deferPostDelay: !targetElement, alreadyBumpedSeq: actionSeq, gateParams, sendGateSkip: req.sendGateSkip,
+            deferPostDelay: !targetElement, alreadyBumpedSeq: actionSeq, gateParams, sendGateSkip: req.sendGateSkip, targetedType,
           });
           forgetTransferField(targetElement);
           if (req.raw && !req.capture) return shellDispatchOutcome(r);
@@ -394,7 +395,9 @@ export function registerAndroid(mobile: MobileSession): void {
               const first = await androidScreenTypedMismatch(reader, text, !clearFirst, frame, signal);
               let finalRead = first;
               if (first.kind === "read" && first.mismatch !== null && clearFirst) {
-                const retry = await dispatchTypedVerb("type", { ...wireParams, clear: true }, signal, { gateParams, sendGateSkip: req.sendGateSkip });
+                const retry = await dispatchTypedVerb("type", { ...wireParams, clear: true }, signal, {
+                  gateParams, sendGateSkip: req.sendGateSkip, targetedType,
+                });
                 finalRead = retry.ok ? await androidScreenTypedMismatch(reader, text, false, frame, signal) : first;
                 logTypeRetry(
                   "android",

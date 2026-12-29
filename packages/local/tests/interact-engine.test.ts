@@ -1,0 +1,192 @@
+import { describe, expect, test } from "bun:test";
+import type { ForegroundApp, ForegroundAppUnsupported } from "../src/device-driver.js";
+import { resolveDeviceProfile } from "../src/device-profile.js";
+import {
+  androidPermissionPromptTypeError,
+  createInteractEngine,
+  InteractStoppedError,
+  type InteractDispatchOutcome,
+  type InteractDispatchRequest,
+  type InteractElement,
+  type InteractScreenInput,
+  type InteractSize,
+  type InteractTransport,
+} from "../src/index.js";
+
+const ANDROID_SIZE: InteractSize = { width: 1080, height: 2400 };
+
+function makeElements(): InteractElement[] {
+  return [
+    { index: 1, label: "Search", desc: "Search input", ident: "com.example:id/search_input", cls: "EditText", frame: [40, 400, 900, 100] },
+  ];
+}
+
+function makeScreen(text: string): InteractScreenInput<InteractElement> {
+  return { text, els: makeElements(), size: ANDROID_SIZE, source: "tree", settled: true };
+}
+
+function createHarness(opts: {
+  platform?: "android" | "ios";
+  foregroundApp?: (signal?: AbortSignal) => Promise<ForegroundApp | ForegroundAppUnsupported | null>;
+} = {}) {
+  const platform = opts.platform ?? "android";
+  let foregroundCalls = 0;
+  let readCalls = 0;
+  const dispatched: InteractDispatchRequest[] = [];
+
+  const transport: InteractTransport<InteractElement> = {
+    platform,
+    readMode: "tree",
+    profile: resolveDeviceProfile({
+      platform,
+      route: platform === "ios" ? "ios_native" : "android_dex",
+      readMode: "tree",
+      swipeCatchSchema: platform === "ios" ? null : 2,
+    }),
+    size: () => ANDROID_SIZE,
+    settle: async () => {},
+    foregroundApp: opts.foregroundApp
+      ? async (signal) => {
+          foregroundCalls++;
+          return opts.foregroundApp!(signal);
+        }
+      : undefined,
+    dispatch: async (request): Promise<InteractDispatchOutcome<InteractElement>> => {
+      dispatched.push(request);
+      return { ok: true };
+    },
+    readScreen: async () => {
+      readCalls++;
+      return makeScreen(`screen-${readCalls}`);
+    },
+  };
+
+  return {
+    engine: createInteractEngine(transport),
+    dispatched,
+    counts: () => ({ foregroundCalls, readCalls }),
+  };
+}
+
+describe("InteractEngine.fill Android permission-prompt guard", () => {
+  test("refuses bare untargeted Android fill before dispatch when a permission prompt is in front", async () => {
+    const prompts: ForegroundApp[] = [
+      { bundleId: "com.google.android.permissioncontroller", name: "" },
+      { bundleId: "com.android.permissioncontroller", name: "" },
+      { bundleId: "com.google.android.packageinstaller", name: "" },
+      { bundleId: "com.android.packageinstaller", name: "" },
+      {
+        bundleId: "com.lbe.security.miui",
+        name: "",
+        activity: "com.lbe.security.miui/com.android.packageinstaller.permission.ui.GrantPermissionsActivity",
+      },
+    ];
+
+    for (const front of prompts) {
+      const h = createHarness({ foregroundApp: async () => front });
+      const initial = h.engine.adoptRead(makeScreen("screen-initial"), { settled: true });
+      const res = await h.engine.fill({ text: "ls -la\n" });
+
+      expect(res).toEqual({
+        ok: false,
+        verb: "fill",
+        error: androidPermissionPromptTypeError(front.bundleId),
+      });
+      expect(h.dispatched).toEqual([]);
+      expect(h.counts()).toEqual({ foregroundCalls: 1, readCalls: 0 });
+      expect(h.engine.currentRead?.seq).toBe(initial.seq);
+      expect(h.engine.mutationSeq).toBe(0);
+    }
+  });
+
+  test("allows bare untargeted Android fill on com.termux and keeps wire type params unchanged", async () => {
+    const h = createHarness({
+      foregroundApp: async () => ({
+        bundleId: "com.termux",
+        name: "",
+        activity: "com.termux/.app.TermuxActivity",
+      }),
+    });
+
+    const res = await h.engine.fill({ text: "echo ok" });
+    expect(res.ok).toBe(true);
+    expect(h.counts().foregroundCalls).toBe(1);
+    expect(h.dispatched).toHaveLength(1);
+    expect(h.dispatched[0]).toMatchObject({
+      verb: "type",
+      params: { text: "echo ok", clear: false },
+    });
+  });
+
+  test("fails open when foregroundApp throws, returns null, or returns unsupported", async () => {
+    const scenarios: Array<() => Promise<ForegroundApp | ForegroundAppUnsupported | null>> = [
+      async () => {
+        throw new Error("dumpsys timed out");
+      },
+      async () => null,
+      async () => ({ unsupported: "driver" }),
+    ];
+
+    for (const foregroundApp of scenarios) {
+      const h = createHarness({ foregroundApp });
+      const res = await h.engine.fill({ text: "hello" });
+      expect(res.ok).toBe(true);
+      expect(h.counts().foregroundCalls).toBe(1);
+      expect(h.dispatched).toHaveLength(1);
+      expect(h.dispatched[0]).toMatchObject({
+        verb: "type",
+        params: { text: "hello", clear: false },
+      });
+    }
+  });
+
+  test("rethrows when aborted during foregroundApp check", async () => {
+    const controller = new AbortController();
+    const h = createHarness({
+      foregroundApp: async (signal) =>
+        new Promise<ForegroundApp | null>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason ?? new Error("aborted")), { once: true });
+          controller.abort(new Error("stop run"));
+        }),
+    });
+
+    await expect(h.engine.fill({ text: "hello" }, controller.signal)).rejects.toBeInstanceOf(InteractStoppedError);
+    expect(h.dispatched).toEqual([]);
+  });
+
+  test("keeps targeted fill (ref and coordinates) at 0 foregroundApp calls", async () => {
+    const h = createHarness({
+      foregroundApp: async () => ({ bundleId: "com.google.android.permissioncontroller", name: "" }),
+    });
+    const adopted = h.engine.adoptRead(makeScreen("screen-initial"), { settled: true });
+    const ref = adopted.refs?.[0]?.ref;
+    expect(ref).toBe("e0");
+
+    const refFill = await h.engine.fill({ ref: "e0", seq: adopted.seq, text: "by ref" });
+    expect(refFill.ok).toBe(true);
+
+    const coordFill = await h.engine.fill({ x: 200, y: 450, text: "by coord" });
+    expect(coordFill.ok).toBe(true);
+
+    expect(h.counts().foregroundCalls).toBe(0);
+    expect(h.dispatched.map((d) => d.verb)).toEqual(["tap", "type", "tap", "type"]);
+    expect(h.dispatched[1]?.params).toEqual({ text: "by ref", clear: true });
+    expect(h.dispatched[3]?.params).toEqual({ text: "by coord", clear: true });
+  });
+
+  test("skips foregroundApp check on iOS untargeted fill", async () => {
+    const h = createHarness({
+      platform: "ios",
+      foregroundApp: async () => ({ bundleId: "com.google.android.permissioncontroller", name: "" }),
+    });
+
+    const res = await h.engine.fill({ text: "hello ios" });
+    expect(res.ok).toBe(true);
+    expect(h.counts().foregroundCalls).toBe(0);
+    expect(h.dispatched).toHaveLength(1);
+    expect(h.dispatched[0]).toMatchObject({
+      verb: "type",
+      params: { text: "hello ios", clear: false },
+    });
+  });
+});

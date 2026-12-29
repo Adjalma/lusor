@@ -101,11 +101,6 @@ Lusor Cloud와 로컬 모드 모두 `lusor_interact`에서 동일한 스냅샷 �
 
 `Buy`, `Pay`, `Subscribe`, `Delete`, `Remove`, `Send`, `Post`, `Sign out`을 탭하거나 계정 또는 결제 설정을 변경하는 모든 단계 전에 채팅에서 사용자의 명시적 승인을 받으세요. 이 규칙은 `direct`, `code`, `prompt`, `agent` 모두와 `lusor_account`의 `confirm: true`에 동일하게 적용됩니다. 이런 작업을 `lusor_agent`에 맡길 때는 해당 단계 직전에 멈추라고 프롬프트에 명시하세요.
 
-## Rex 라이브 폰 팬
-
-macOS의 Superlogical Rex에서 `/lusor-rex on`을 실행하거나 `LUSOR_REX_AUTO=1`을 설정하면 로컬 Android, 로컬 iPhone, Lusor Cloud 실행 시 옆면 폰 팬을 자동으로 열거나 재사용합니다.
-Rex 안에서 원격 Lusor MCP나 `liveViewUrl`을 반환하는 도구를 사용할 때는 `rexphone open --url <liveViewUrl> --focus=false`를 실행해 터미널 옆에서 폰 화면을 확인하세요.
-
 ## 비용
 
 작업은 사용자 워크스페이스의 크레딧을 사용하며 각 결과에 사용된 크레딧이 표시됩니다. `lusor_agent`에 `max_credits`를 전달해 작업 상한을 지정할 수 있습니다. 사용자가 더 많은 페이지를 요청하지 않는 한 크롤링은 `limit`과 `max_depth`를 작게 유지하세요.

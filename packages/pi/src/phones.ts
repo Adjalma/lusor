@@ -31,8 +31,7 @@ import {
   type PhoneData,
 } from "./schemas.ts";
 import { isRecord, LocalPhones, LocalRun, LocalStop, LocalTurn, readResponse } from "./responses.ts";
-import { emitRexStatus, localRexDevice, syncRexPane } from "./rex.ts";
-import { track, type StartedTask } from "./task.ts";
+import { track } from "./task.ts";
 
 const SECRET_QUESTIONS = new Set(["credential", "2fa"]);
 
@@ -136,11 +135,10 @@ export function registerPhones(pi: ExtensionAPI): void {
           if (!params.prompt) throw new Error("Pass prompt to start a task, or id to check one.");
           const request = { prompt: params.prompt, ...defined({ schema: params.schema, device: params.device, maxCredits: params.max_credits }) };
           const started = await client.startAgent(request, { abortSignal: signal });
-          return { id: started.id, liveViewUrl: started.liveViewUrl };
+          return started.id;
         },
         read: (taskId, readSignal) => client.getAgentStatus(taskId, { abortSignal: readSignal }),
         running: (task) => task.status === "processing",
-        liveViewUrl: (task) => task.liveViewUrl,
         present: (id, status, finished) => agentResult(client, id, status, finished, signal),
       });
     },
@@ -234,10 +232,6 @@ export function registerPhones(pi: ExtensionAPI): void {
         },
         read: (taskId, readSignal) => readInteractTurn(client, taskId, readSignal),
         running: (turnStatus) => turnStatus.status === "processing",
-        liveViewUrl: (turnStatus) => {
-          const body: unknown = turnStatus.body;
-          return isRecord(body) && typeof body.liveViewUrl === "string" ? body.liveViewUrl : undefined;
-        },
         present: (id, turnStatus, finished) => interactResult(id, turnStatus.body, finished, turnStatus.directOutput, signal),
       });
     },
@@ -469,26 +463,17 @@ async function localAgent(action: string, params: LocalAgentParams, signal: Abor
   if (params.schema !== undefined || params.max_credits !== undefined) {
     throw new Error("schema and max_credits work on Lusor Cloud only. A local task returns the agent's answer as text and runs on your own model key.");
   }
-  const rexDevice = localRexDevice(params);
-  if (rexDevice) syncRexPane({ device: rexDevice, reuseKey: "pi", force: true });
-  emitRexStatus("working", "Local task");
-  try {
-    const { body, failed } = await runLusor(["run", ...targetArgs(params), "--", params.prompt], signal);
-    const run = readResponse(LocalRun, body, "lusor run");
-    const status = run.status ?? (failed ? "failed" : "completed");
-    emitRexStatus(failed ? "error" : "done", `Local task ${status}`);
-    return {
-      ...result(
-        `Local task ${status}`,
-        [run.data !== undefined && run.data !== null && `answer:\n${json(run.data, LIMITS.output)}`, run.error && `error: ${run.error}`],
-        { id: run.id ?? "local", status, finished: true, output: run.data ?? undefined, error: run.error ?? undefined } satisfies AgentData,
-      ),
-      ...(failed ? { isError: true } : {}),
-    };
-  } catch (error) {
-    emitRexStatus("error", "Local task failed");
-    throw error;
-  }
+  const { body, failed } = await runLusor(["run", ...targetArgs(params), "--", params.prompt], signal);
+  const run = readResponse(LocalRun, body, "lusor run");
+  const status = run.status ?? (failed ? "failed" : "completed");
+  return {
+    ...result(
+      `Local task ${status}`,
+      [run.data !== undefined && run.data !== null && `answer:\n${json(run.data, LIMITS.output)}`, run.error && `error: ${run.error}`],
+      { id: run.id ?? "local", status, finished: true, output: run.data ?? undefined, error: run.error ?? undefined } satisfies AgentData,
+    ),
+    ...(failed ? { isError: true } : {}),
+  };
 }
 
 interface LocalInteractParams {
@@ -513,42 +498,30 @@ async function localInteract(params: LocalInteractParams, signal: AbortSignal | 
     params.direct !== undefined && `--direct=${JSON.stringify(params.direct)}`,
   ].filter((turn): turn is string => typeof turn === "string");
   if (turns.length > 1) throw new Error("Pass one of prompt, code or direct.");
-  if (!params.stop) {
-    const rexDevice = localRexDevice(params);
-    if (rexDevice) syncRexPane({ device: rexDevice, reuseKey: "pi", force: true });
+  const { body } = await runLusor(
+    [
+      "interact",
+      ...turns,
+      ...(params.formats?.length ? [`--formats=${params.formats.join(",")}`] : []),
+      ...(params.fresh_launch ? ["--fresh-launch"] : []),
+      ...(params.id ? [`--id=${params.id}`] : []),
+      ...(params.stop ? ["--stop"] : targetArgs(params)),
+      ...(params.url ? ["--", params.url] : []),
+    ],
+    signal,
+  );
+  if (params.stop) {
+    const turn = readResponse(LocalStop, body, "lusor interact --stop");
+    const sessionSeconds = Math.round((turn.sessionDurationMs ?? 0) / 1000);
+    return result(`Interact ${turn.id}: ${turn.status}`, [`session: ${sessionSeconds}s`], {
+      id: turn.id,
+      status: turn.status,
+      finished: true,
+      sessionSeconds,
+    } satisfies InteractData);
   }
-  emitRexStatus("working", params.stop ? "Local interact stop" : "Local interact");
-  try {
-    const { body, failed } = await runLusor(
-      [
-        "interact",
-        ...turns,
-        ...(params.formats?.length ? [`--formats=${params.formats.join(",")}`] : []),
-        ...(params.fresh_launch ? ["--fresh-launch"] : []),
-        ...(params.id ? [`--id=${params.id}`] : []),
-        ...(params.stop ? ["--stop"] : targetArgs(params)),
-        ...(params.url ? ["--", params.url] : []),
-      ],
-      signal,
-    );
-    if (params.stop) {
-      const turn = readResponse(LocalStop, body, "lusor interact --stop");
-      emitRexStatus("done", `Interact ${turn.id}: ${turn.status}`);
-      const sessionSeconds = Math.round((turn.sessionDurationMs ?? 0) / 1000);
-      return result(`Interact ${turn.id}: ${turn.status}`, [`session: ${sessionSeconds}s`], {
-        id: turn.id,
-        status: turn.status,
-        finished: true,
-        sessionSeconds,
-      } satisfies InteractData);
-    }
-    const turn = readResponse(LocalTurn, body, "lusor interact");
-    emitRexStatus(failed || turn.status === "failed" ? "error" : "done", `Interact ${turn.id}: ${turn.status}`);
-    return interactResult(turn.id, turn, true, turn.outputKind === "direct", signal, true);
-  } catch (error) {
-    emitRexStatus("error", "Local interact failed");
-    throw error;
-  }
+  const turn = readResponse(LocalTurn, body, "lusor interact");
+  return interactResult(turn.id, turn, true, turn.outputKind === "direct", signal, true);
 }
 
 async function stopTask(client: LusorClient, id: string, signal: AbortSignal | undefined): Promise<ToolResult> {
@@ -585,14 +558,14 @@ async function sendTurn(
   target: { url?: string; id?: string; device?: string; fresh_launch?: boolean },
   formats: string[] | undefined,
   signal: AbortSignal | undefined,
-): Promise<StartedTask> {
+): Promise<string> {
   const body = target.id
     ? { ...turn, ...defined({ formats }) }
     : { ...turn, ...defined({ url: target.url, formats, device: target.device, freshLaunch: target.fresh_launch }) };
   const path = target.id ? `/v1/interact/${encodeURIComponent(target.id)}` : "/v1/interact";
   const started = await sendJson(client, "POST", path, body, signal);
   if (!isRecord(started) || typeof started.id !== "string") throw new Error("The turn was sent but no task id came back. Do not send it again.");
-  return { id: started.id, liveViewUrl: typeof started.liveViewUrl === "string" ? started.liveViewUrl : undefined };
+  return started.id;
 }
 
 function phoneLine(phone: Lusor.Device): string {

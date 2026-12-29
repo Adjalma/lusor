@@ -416,6 +416,19 @@ pub trait InteractBackend {
     /// Returns a descriptive error string on driver failure.
     fn tap(&mut self, point: Point) -> Result<(), String>;
 
+    /// Checks whether bare untargeted typing is safe before sending text or invalidating
+    /// the active snapshot.
+    ///
+    /// Called only by [`InteractEngine::type_text`], never by [`InteractEngine::fill`].
+    /// Defaults to `Ok(())`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a descriptive error string when bare untargeted typing must be refused.
+    fn check_untargeted_type(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Types text into the focused field, optionally clearing it first.
     ///
     /// # Errors
@@ -1082,11 +1095,18 @@ impl<B: InteractBackend> InteractEngine<B> {
 
     /// Types into the currently focused field and invalidates the active snapshot.
     ///
+    /// Invokes [`InteractBackend::check_untargeted_type`] before invalidating the active snapshot
+    /// or sending text so a refusal preserves the current snapshot.
+    ///
     /// # Errors
     ///
-    /// Returns [`InteractError::InvalidTarget`] on invalid text or [`InteractError::Driver`].
+    /// Returns [`InteractError::InvalidTarget`] on invalid text or [`InteractError::Driver`]
+    /// if the backend refuses untargeted typing or fails to send text.
     pub fn type_text(&mut self, text: &str, clear: bool) -> Result<(), InteractError> {
         validate_engine_text(text, "type")?;
+        self.backend
+            .check_untargeted_type()
+            .map_err(InteractError::Driver)?;
         self.invalidate();
         self.backend
             .type_text(text, clear)
@@ -1164,6 +1184,7 @@ mod tests {
     enum Call {
         ReadScreen,
         Tap(Point),
+        CheckUntargetedType,
         TypeText(String, bool),
         SetValue(Frame, String),
         Swipe(Point, Point, u32),
@@ -1178,6 +1199,7 @@ mod tests {
         platform: Platform,
         screen: RawScreen,
         calls: Vec<Call>,
+        untargeted_type_error: Option<String>,
     }
 
     impl MockBackend {
@@ -1191,6 +1213,7 @@ mod tests {
                     formatted: None,
                 },
                 calls: Vec::new(),
+                untargeted_type_error: None,
             }
         }
     }
@@ -1208,6 +1231,14 @@ mod tests {
         fn tap(&mut self, point: Point) -> Result<(), String> {
             self.calls.push(Call::Tap(point));
             Ok(())
+        }
+
+        fn check_untargeted_type(&mut self) -> Result<(), String> {
+            self.calls.push(Call::CheckUntargetedType);
+            match &self.untargeted_type_error {
+                Some(err) => Err(err.clone()),
+                None => Ok(()),
+            }
         }
 
         fn type_text(&mut self, text: &str, clear: bool) -> Result<(), String> {
@@ -1885,5 +1916,69 @@ mod tests {
             formatted: None,
         };
         assert!(!is_snapshot_continuous(&empty_snap, &empty_live, 0));
+    }
+
+    #[test]
+    fn type_text_guard_refusal_preserves_snapshot_and_skips_input_while_fill_skips_guard() {
+        let field = sample_el(
+            "Allow",
+            None,
+            Some("com.android.permissioncontroller:id/permission_allow_button"),
+            "android.widget.Button",
+            [100, 1200, 400, 100],
+        );
+        let mut backend = MockBackend::new(Platform::Android, vec![field]);
+        backend.untargeted_type_error = Some(crate::adb::android_permission_prompt_type_error(
+            "com.google.android.permissioncontroller",
+        ));
+        let mut engine = InteractEngine::new(backend);
+        engine.state().expect("state");
+
+        let invalid_err = engine
+            .type_text("", false)
+            .expect_err("empty text fails before guard");
+        assert!(matches!(invalid_err, InteractError::InvalidTarget(_)));
+        assert_eq!(engine.backend().calls, vec![Call::ReadScreen]);
+        assert!(engine.active_snapshot().is_some());
+
+        let refused = engine
+            .type_text("echo hello", true)
+            .expect_err("guard must refuse bare untargeted type");
+        match refused {
+            InteractError::Driver(msg) => {
+                assert!(msg.contains("com.google.android.permissioncontroller"));
+            }
+            other => panic!("expected Driver error, got {other:?}"),
+        }
+        assert_eq!(engine.seq(), 1);
+        assert!(
+            engine.active_snapshot().is_some(),
+            "refusal must preserve the active snapshot"
+        );
+        assert_eq!(
+            engine.backend().calls,
+            vec![Call::ReadScreen, Call::CheckUntargetedType]
+        );
+
+        let filled = engine
+            .fill(
+                &Target::Ref {
+                    r#ref: "e0".to_string(),
+                    seq: Some(1),
+                },
+                "targeted",
+                false,
+            )
+            .expect("targeted fill must bypass check_untargeted_type");
+        assert!(matches!(filled, FillDispatch::TapAndType { .. }));
+        assert_eq!(
+            engine.backend().calls,
+            vec![
+                Call::ReadScreen,
+                Call::CheckUntargetedType,
+                Call::Tap(Point { x: 300, y: 1250 }),
+                Call::TypeText("targeted".to_string(), false),
+            ]
+        );
     }
 }

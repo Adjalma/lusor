@@ -25,11 +25,19 @@ export interface ImageHooks {
   fetch?: typeof globalThis.fetch;
 }
 
+export interface JudgeResolvedConfig {
+  apiKey: string;
+  api: string;
+  model: ClassifierModel<ClassifierApi>;
+  header: [string, string] | null;
+}
+
 export interface JudgeTransport {
   api: string;
   classify: ClassifierFunction;
   image(model: ClassifierModel<ClassifierApi>, image: JudgeImage): Promise<ImageHooks | null>;
   requestId(response: Response): string | undefined;
+  resolveConfig?: () => JudgeResolvedConfig | null;
   extract?: ExtractFn;
 }
 

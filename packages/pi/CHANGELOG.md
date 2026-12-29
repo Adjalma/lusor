@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.3] (2026-12-29)
+
+### Changed
+
+- Removed RexPhone hooks (`/lusor-rex` command, `LUSOR_REX_AUTO`, and OSC 7501 status emissions) and Rex documentation from `@lusor/pi-phone-use`.
+- Separated Pi Terminal (`pi install npm:@lusor/pi-phone-use`) and Pi Roam setup into distinct README sections so Pi Terminal users have a clean top-to-bottom guide.
+- Updated the package description to reflect local and Cloud phone control alongside scrape, crawl, and interact tools.
+
 ## [0.5.2] (2026-12-28)
 
 ### Changed

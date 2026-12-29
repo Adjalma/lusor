@@ -1,4 +1,9 @@
 export { AdbDriver, parseAndroidWindowLockState, type AndroidWindowLockState } from "./drivers/adb.js";
+export {
+  ANDROID_PERMISSION_PROMPT_PACKAGES,
+  androidPermissionPromptTypeError,
+  isAndroidPermissionPrompt,
+} from "./device-driver.js";
 export { WdaDriver, type WdaDriverOptions } from "./drivers/wda.js";
 export {
   connectMediaTcpStream,

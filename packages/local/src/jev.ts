@@ -7,8 +7,107 @@ import { isJevText, JevError, type JevAnswer, type JevImage, type JevQuestion, t
 
 interface JevConfig { url: string; key: string; model: string; price: number; header: [string, string] | null }
 
+export type JevInput = JevImage[] | Record<string, JevImage> | JevText;
+
+export interface JevAskOptions {
+  signal?: AbortSignal;
+  onUsage: JudgeUsageSink | null;
+  logFields?: Record<string, unknown>;
+  fetch?: typeof globalThis.fetch;
+  mayDispatch?: () => boolean;
+  partial?: boolean;
+}
+
+export type JevFallbackFn = (
+  purpose: string,
+  images: JevInput,
+  questions: Record<string, JevQuestion>,
+  opts: JevAskOptions,
+  primaryError: Error,
+) => Promise<Record<string, JevAnswer>>;
+
+export type JevFallback = JevFallbackFn & {
+  readonly isConfigured?: () => boolean;
+};
+
+export interface JevPayload {
+  model: string;
+  state: unknown;
+  assets?: Record<string, { type: "image"; format: string; data_base64: string }>;
+  questions: Record<string, JevQuestion>;
+}
+
 const DEFAULT_MODEL = "jev-latest";
 const ATTEMPT_MS = 15_000;
+
+let registeredFallback: JevFallback | null = null;
+
+export function registerJevFallback(fn: JevFallback | null): void {
+  registeredFallback = fn;
+}
+
+export function registeredJevFallback(): JevFallback | null {
+  return registeredFallback;
+}
+
+function activeFallback(): JevFallback | null {
+  if (!registeredFallback) return null;
+  if (registeredFallback.isConfigured && !registeredFallback.isConfigured()) return null;
+  return registeredFallback;
+}
+
+export function buildJevPayload(model: string, images: JevInput, questions: Record<string, JevQuestion>): JevPayload {
+  if (isJevText(images)) return { model, state: images.state, questions };
+  const named: Record<string, JevImage> = Array.isArray(images)
+    ? Object.fromEntries(images.map((im, i) => [String(i), im]))
+    : images;
+  const stamp = randomUUID();
+  const refs = Object.fromEntries(Object.keys(named).map((k) => [k, `img-${k}-${stamp}`]));
+  const state = Array.isArray(images) ? (images.length > 1 ? Object.values(refs) : refs["0"]) : refs;
+  const assets = Object.fromEntries(
+    Object.entries(named).map(([k, im]) => [refs[k]!, { type: "image" as const, format: im.mimeType.replace(/^image\//u, ""), data_base64: im.data }]),
+  );
+  return { model, state, assets, questions };
+}
+
+export function summarizeJevAnswers(answers: Record<string, JevAnswer>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(answers).map(([k, a]) => [
+      k,
+      a?.noul ?? (a?.choice !== undefined && typeof a.confidence === "number" ? `${a.choice}@${a.confidence}` : a?.choice) ?? a?.confidence ?? null,
+    ]),
+  );
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isUsableJevAnswer(question: JevQuestion, raw: unknown): raw is JevAnswer {
+  if (!isPlainObject(raw)) return false;
+  switch (question.type) {
+    case "noul":
+      return typeof raw.noul === "number" && Number.isFinite(raw.noul);
+    case "choice": {
+      if (typeof raw.choice !== "string" || !Object.hasOwn(question.criteria, raw.choice)) return false;
+      if (typeof raw.confidence === "number" && Number.isFinite(raw.confidence)) return true;
+      if (!isPlainObject(raw.probabilities)) return false;
+      const chosenProb = Object.hasOwn(raw.probabilities, raw.choice) ? raw.probabilities[raw.choice] : undefined;
+      if (typeof chosenProb !== "number" || !Number.isFinite(chosenProb)) return false;
+      if (Object.hasOwn(question.criteria, "none")) {
+        const noneProb = Object.hasOwn(raw.probabilities, "none") ? raw.probabilities.none : undefined;
+        if (typeof noneProb !== "number" || !Number.isFinite(noneProb)) return false;
+      }
+      return true;
+    }
+    case "box":
+      return true;
+    default: {
+      const _exhaustive: never = question;
+      return _exhaustive;
+    }
+  }
+}
 
 function jevConfig(): JevConfig | null {
   const base = process.env.LUSOR_JEV_BASE_URL?.trim();
@@ -22,22 +121,40 @@ function jevConfig(): JevConfig | null {
 }
 
 export function jevConfigProblem(): string | null {
-  return jevConfig() ? null : "LUSOR_JEV_BASE_URL and LUSOR_JEV_API_KEY must be set on the agent service";
+  return jevConfig() || activeFallback() ? null : "LUSOR_JEV_BASE_URL and LUSOR_JEV_API_KEY must be set on the agent service";
 }
 
-export async function jevAsk(purpose: string, images: JevImage[] | Record<string, JevImage> | JevText, questions: Record<string, JevQuestion>,
-  opts: { signal?: AbortSignal; onUsage: JudgeUsageSink | null; logFields?: Record<string, unknown>; fetch?: typeof globalThis.fetch;
-    mayDispatch?: () => boolean;
-    partial?: boolean }): Promise<Record<string, JevAnswer>> {
+async function runFallback(
+  fallback: JevFallback,
+  purpose: string,
+  images: JevInput,
+  questions: Record<string, JevQuestion>,
+  opts: JevAskOptions,
+  primaryError: Error,
+): Promise<Record<string, JevAnswer>> {
+  if (opts.signal?.aborted) throw new JevError("stopped");
+  if (opts.mayDispatch && !opts.mayDispatch()) throw new JevError(`the screen checker request was not sent (${purpose})`);
+  try {
+    return await fallback(purpose, images, questions, opts, primaryError);
+  } catch (e) {
+    if (e instanceof JevError) throw e;
+    throw new JevError(e instanceof Error ? e.message : String(e));
+  }
+}
+
+export async function jevAsk(
+  purpose: string,
+  images: JevInput,
+  questions: Record<string, JevQuestion>,
+  opts: JevAskOptions,
+): Promise<Record<string, JevAnswer>> {
   const c = jevConfig();
-  if (!c) throw new JevError(`the screen checker is not configured (${jevConfigProblem()})`);
-  const text = isJevText(images) ? images : null;
-  const named: Record<string, JevImage> = text ? {} : Array.isArray(images) ? Object.fromEntries(images.map((im, i) => [String(i), im])) : (images as Record<string, JevImage>);
-  const stamp = randomUUID();
-  const refs = Object.fromEntries(Object.keys(named).map((k) => [k, `img-${k}-${stamp}`]));
-  const state = text ? text.state : Array.isArray(images) ? (images.length > 1 ? Object.values(refs) : refs["0"]) : refs;
-  const assets = Object.fromEntries(Object.entries(named).map(([k, im]) => [refs[k]!, { type: "image", format: im.mimeType.replace(/^image\//u, ""), data_base64: im.data }]));
-  const body = JSON.stringify(text ? { model: c.model, state, questions } : { model: c.model, state, assets, questions });
+  if (!c) {
+    const fallback = activeFallback();
+    if (!fallback) throw new JevError(`the screen checker is not configured (${jevConfigProblem()})`);
+    return runFallback(fallback, purpose, images, questions, opts, new JevError("direct screen checker is not configured"));
+  }
+  const body = JSON.stringify(buildJevPayload(c.model, images, questions));
   const headers: Record<string, string> = { Authorization: `Bearer ${c.key}`, "Content-Type": "application/json", ...(c.header ? { [c.header[0]]: c.header[1] } : {}) };
   const send = opts.fetch ?? globalThis.fetch;
   const started = Date.now();
@@ -54,6 +171,7 @@ export async function jevAsk(purpose: string, images: JevImage[] | Record<string
         usage: { input, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: input, cost, ...({ provider: "jev", model: c.model } as object) } });
     } catch { billed.usage_sink_error = true; }
   };
+  let primaryError: JevError | null = null;
   let res: Record<string, unknown> | null = null;
   for (let attempt = 1; attempt <= 2 && !res; attempt++) {
     if (opts.signal?.aborted) throw new JevError("stopped");
@@ -64,7 +182,10 @@ export async function jevAsk(purpose: string, images: JevImage[] | Record<string
     } catch (e) {
       if (opts.signal?.aborted) throw new JevError("stopped");
       log({ ok: false, attempt, error: e instanceof Error && e.name === "TimeoutError" ? "timeout" : "network" });
-      if (attempt === 2) throw new JevError(`the screen checker could not be reached (${purpose})`);
+      if (attempt === 2) {
+        primaryError = new JevError(`the screen checker could not be reached (${purpose})`);
+        break;
+      }
       continue;
     }
     if (!r.ok) {
@@ -72,15 +193,33 @@ export async function jevAsk(purpose: string, images: JevImage[] | Record<string
       let requestId: string | null = null;
       r.headers.forEach((v, k) => { if (k.endsWith("request-id")) requestId = v; });
       log({ ok: false, attempt, error: `http_${r.status}`, request_id: requestId, detail, ...billed });
-      throw new JevError(`the screen checker answered HTTP ${r.status} (${purpose})`);
+      primaryError = new JevError(`the screen checker answered HTTP ${r.status} (${purpose})`);
+      break;
     }
-    if (!r.json || typeof r.json !== "object") throw new JevError(`the screen checker's answer could not be read (${purpose})`);
-    res = r.json as Record<string, unknown>;
+    if (!isPlainObject(r.json)) {
+      log({ ok: false, attempt, error: "malformed", ...billed });
+      primaryError = new JevError(`the screen checker's answer could not be read (${purpose})`);
+      break;
+    }
+    res = r.json;
   }
-  const latencyMs = Date.now() - started;
-  const answers = (res!.answers ?? {}) as Record<string, JevAnswer>;
-  const missing = Object.keys(questions).filter((k) => !answers[k] || typeof answers[k] !== "object");
-  log({ ok: !missing.length, latency_ms: latencyMs, ...billed, answers: Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, a?.noul ?? (a?.choice !== undefined && typeof a.confidence === "number" ? `${a.choice}@${a.confidence}` : a?.choice) ?? a?.confidence ?? null])) });
-  if (missing.length && !opts.partial) throw new JevError(`the screen checker returned no answer for ${missing.join(", ")} (${purpose})`);
-  return Object.fromEntries(Object.entries(answers).filter(([k]) => !missing.includes(k)));
+  if (!primaryError) {
+    const latencyMs = Date.now() - started;
+    const rawAnswers = isPlainObject(res?.answers) ? res.answers : {};
+    const usable: Record<string, JevAnswer> = {};
+    const missing: string[] = [];
+    for (const [k, q] of Object.entries(questions)) {
+      const candidate = rawAnswers[k];
+      if (isUsableJevAnswer(q, candidate)) usable[k] = candidate;
+      else missing.push(k);
+    }
+    const answeredCount = Object.keys(usable).length;
+    const accepted = missing.length === 0 || (opts.partial === true && answeredCount > 0);
+    log({ ok: missing.length === 0, latency_ms: latencyMs, ...billed, answers: summarizeJevAnswers(usable) });
+    if (accepted) return usable;
+    primaryError = new JevError(`the screen checker returned no answer for ${missing.join(", ")} (${purpose})`);
+  }
+  const fallback = activeFallback();
+  if (!fallback) throw primaryError;
+  return runFallback(fallback, purpose, images, questions, opts, primaryError);
 }

@@ -1,30 +1,16 @@
 # @lusor/pi-phone-use
 
-Phone use for [Pi](https://pi.dev). Bring agents to mobile. Scrape, crawl and interact with mobile app data on iOS and Android devices through [Lusor](https://lusor.ai), or on a phone attached to your own computer.
+Bring agents to mobile in [Pi](https://pi.dev). Control real iPhones and Androids locally or in [Lusor Cloud](https://lusor.ai), run phone tasks, and scrape, crawl, or interact with mobile apps.
 
-![Lusor: Bring agents to mobile with Pi](https://unpkg.com/@lusor/pi-phone-use@0.5.2/assets/preview.png)
+![Lusor: Bring agents to mobile with Pi](https://unpkg.com/@lusor/pi-phone-use@0.5.3/assets/preview.png)
 
-## Install
-
-### Pi CLI
+## Install (Pi Terminal)
 
 ```bash
 pi install npm:@lusor/pi-phone-use
 ```
 
-### Pi Roam Desktop
-
-`@lusor/pi-phone-use` includes a native Pi Roam plugin (`lusor.phone-use`) in `roam/` with zero runtime dependencies outside Pi Roam, React, and Node built-ins.
-
-1. Open **Plugins** in Pi Roam Desktop and click **Add plugin**.
-2. Paste `https://github.com/lusor-ai/lusor@pi-roam` into the **Source** box.
-3. Click **Look up**, then click **Install** and apply plugin changes.
-
-Pi Roam Desktop bundles Node without `npm`. Use `npm:@lusor/pi-phone-use` for Pi CLI and Node or server Pi Roam setups that include `npm`, and use `https://github.com/lusor-ai/lusor@pi-roam` in the Pi Roam Desktop UI so installation runs over `git` with zero `npm` calls.
-
-To install from a local checkout instead, clone `https://github.com/lusor-ai/lusor.git` and point **Add plugin** **Source** at `packages/pi/roam` (or run `pi-roam plugin install ./lusor/packages/pi/roam`).
-
-After applying plugin changes, toggle individual tools under workspace **Lusor** settings and open **Live View** from a session side pane to watch Lusor Cloud runs or local Android phones, Android Emulators, iOS Simulators, and WebDriverAgent iPhones beside the conversation. See [roam/README.md](roam/README.md) for the Pi Roam tool namespace (`lusor__phone_use__tools`) and details.
+Using Pi Roam instead of Pi Terminal? See [Pi Roam (Desktop and Server)](#pi-roam-desktop-and-server) below.
 
 ## Set up
 
@@ -139,9 +125,24 @@ return about.json.model;
 
 Results stay small enough for the model's context. A screen's markdown is cut at 20,000 characters, and a crawl shows up to 24,000 characters of pages per call; pass `offset` with the crawl's `id` to read the rest. Screenshots are attached as images, at most three per result.
 
-## Live phone panes in Rex
+## Pi Roam (Desktop and Server)
 
-Inside Superlogical Rex on macOS with `rexphone` installed, run `/lusor-rex on` or set `LUSOR_REX_AUTO=1` to open or reuse a phone pane beside Pi automatically during local Android (Wi-Fi, USB, or Emulator), local iPhone (isolated-tunnel WebDriverAgent, USB `iproxy`, or Simulator) and Lusor Cloud runs. Use `/lusor-rex off` to disable it or `/lusor-rex status` to check it. Tasks running inside Rex also report status to the tab via OSC 7501.
+This package also ships a native Pi Roam plugin (`lusor.phone-use`) in `roam/` with zero runtime dependencies outside Pi Roam, React, and Node built-ins.
+
+### Pi Roam Desktop
+
+Pi Roam Desktop bundles Node without `npm`, so install over git from the UI:
+
+1. Open **Plugins** in Pi Roam Desktop and click **Add plugin**.
+2. Paste `https://github.com/lusor-ai/lusor@pi-roam` into the **Source** box.
+3. Click **Look up**, then click **Install** and apply plugin changes.
+
+### Pi Roam Server or local checkout
+
+- **Node or server Pi Roam (with `npm`):** install `npm:@lusor/pi-phone-use`.
+- **Local checkout:** clone `https://github.com/lusor-ai/lusor.git` and point **Add plugin** **Source** at `packages/pi/roam` (or run `pi-roam plugin install ./lusor/packages/pi/roam`).
+
+See [roam/README.md](roam/README.md) for the Pi Roam tool namespace (`lusor__phone_use__tools`), encrypted workspace settings, and the **Live View** side pane.
 
 ## Learn more
 

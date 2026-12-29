@@ -553,7 +553,7 @@ export function registerUtilityTools(mobile: MobileSession) {
           ...(typeExpectBundleId ? { expect_bundle_id: typeExpectBundleId } : {}),
         },
         signal,
-        { sendGateSkip: "secret" },
+        { sendGateSkip: "secret", targetedType: index !== undefined },
       );
     } catch (err) {
       priorSecretAttempts.push({ secret_id, outcome: "outcome_unknown" });

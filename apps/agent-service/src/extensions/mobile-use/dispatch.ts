@@ -215,6 +215,7 @@ export function createDispatch(mobile: MobileSession) {
     sendGateSkip?: SendGateSkip;
     alreadyBumpedSeq?: number;
     gateParams?: Record<string, unknown>;
+    targetedType?: boolean;
   };
 
   function dispatchTypedVerb(
@@ -426,6 +427,7 @@ export function createDispatch(mobile: MobileSession) {
         signal,
         sendGateSkip: options.sendGateSkip,
         isMutation,
+        ...(options.targetedType !== undefined ? { targetedType: options.targetedType } : {}),
         beforeSend: async () => {
           if (verb !== "get_ui_state" && verb !== "screenshot") notePostSettleAction(verb);
           settleRef.action = mobile.postSettleAction;
