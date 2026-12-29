@@ -494,6 +494,7 @@ struct WalkState<'a> {
     full_tree_index: usize,
     shown_tree_index: usize,
     scroll_ancestor_tree_index: Option<usize>,
+    emitted_keys: HashSet<String>,
 }
 
 /// Serializes `root` into the compressed accessibility-tree wire format.
@@ -527,6 +528,7 @@ pub fn compress_tree(
         full_tree_index: 0,
         shown_tree_index: 0,
         scroll_ancestor_tree_index: None,
+        emitted_keys: HashSet::new(),
     };
 
     visit(root, 0, 0, "", false, &mut walk);
@@ -540,6 +542,37 @@ pub fn compress_tree(
         focused_value_range: walk.focused_value_range,
         scroll_containers: walk.scroll_containers,
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FocusState {
+    None = 0,
+    Accessibility = 1,
+    Keyboard = 2,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emitted_identity(
+    element_type: &str,
+    identifier: &str,
+    label: &str,
+    placeholder: &str,
+    value: &str,
+    frame: Rect,
+    is_selected: bool,
+    is_enabled: bool,
+    focus_state: FocusState,
+) -> String {
+    format!(
+        "{element_type}\u{1f}{identifier}\u{1f}{label}\u{1f}{placeholder}\u{1f}{value}\u{1f}{:.1},{:.1},{:.1},{:.1}\u{1f}{}\u{1f}{}\u{1f}{}",
+        frame.x,
+        frame.y,
+        frame.width,
+        frame.height,
+        u8::from(is_selected),
+        u8::from(is_enabled),
+        focus_state as u8,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -593,6 +626,13 @@ fn visit(
         walk.keyboard_visible = true;
     }
     let focused = node.has_keyboard_focus || node.has_focus;
+    let focus_state = if node.has_keyboard_focus {
+        FocusState::Keyboard
+    } else if focused {
+        FocusState::Accessibility
+    } else {
+        FocusState::None
+    };
     let first_focused = focused && walk.focused_node.is_none();
 
     let masked_identifier = node
@@ -678,7 +718,7 @@ fn visit(
         }
     }
 
-    let emit = if is_root {
+    let mut emit = if is_root {
         true
     } else if walk.full_tree {
         full_emit
@@ -694,6 +734,23 @@ fn visit(
             ancestor_interactive,
         )
     };
+
+    if emit && !is_root && !walk.full_tree {
+        let identity = emitted_identity(
+            &node.element_type,
+            &identifier,
+            &label,
+            &placeholder,
+            &value,
+            frame,
+            node.is_selected,
+            node.is_enabled,
+            focus_state,
+        );
+        if !walk.emitted_keys.insert(identity) {
+            emit = false;
+        }
+    }
 
     if emit && !is_root && frame.is_finite() {
         walk.shown_tree_index += 1;
@@ -899,6 +956,235 @@ mod tests {
             }],
             ..SnapshotNode::default()
         }
+    }
+
+    fn duplicated_messages_tree() -> SnapshotNode {
+        let cell_frame = Rect {
+            x: 0.0,
+            y: 168.7,
+            width: 402.0,
+            height: 96.3,
+        };
+        let bar_frame = Rect {
+            x: 369.0,
+            y: 116.0,
+            width: 30.0,
+            height: 672.0,
+        };
+        let dictate_frame = Rect {
+            x: 335.7,
+            y: 811.0,
+            width: 17.3,
+            height: 22.0,
+        };
+        let scroll_bar = || SnapshotNode {
+            element_type: "Other".to_owned(),
+            label: Some("Vertical scroll bar, 1 page".to_owned()),
+            value: Some("0%".to_owned()),
+            frame: bar_frame,
+            is_enabled: true,
+            ..SnapshotNode::default()
+        };
+        let dictate = || SnapshotNode {
+            element_type: "Button".to_owned(),
+            identifier: Some("Dictate".to_owned()),
+            label: Some("Dictate".to_owned()),
+            frame: dictate_frame,
+            is_enabled: true,
+            ..SnapshotNode::default()
+        };
+        let inner_cell = SnapshotNode {
+            element_type: "Cell".to_owned(),
+            label: Some("Avery Quinn, Yesterday".to_owned()),
+            frame: cell_frame,
+            is_enabled: true,
+            children: vec![SnapshotNode {
+                element_type: "Image".to_owned(),
+                identifier: Some("chevron.forward".to_owned()),
+                label: Some("Forward".to_owned()),
+                frame: Rect {
+                    x: 375.7,
+                    y: 185.0,
+                    width: 10.3,
+                    height: 14.0,
+                },
+                is_enabled: true,
+                ..SnapshotNode::default()
+            }],
+            ..SnapshotNode::default()
+        };
+
+        SnapshotNode {
+            element_type: "Application".to_owned(),
+            label: Some("Messages".to_owned()),
+            frame: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 402.0,
+                height: 874.0,
+            },
+            is_enabled: true,
+            children: vec![SnapshotNode {
+                element_type: "CollectionView".to_owned(),
+                identifier: Some("ConversationList".to_owned()),
+                label: Some("Conversations".to_owned()),
+                frame: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 402.0,
+                    height: 874.0,
+                },
+                is_enabled: true,
+                children: vec![
+                    SnapshotNode {
+                        element_type: "Cell".to_owned(),
+                        label: Some("Avery Quinn, Yesterday".to_owned()),
+                        frame: cell_frame,
+                        is_enabled: true,
+                        children: vec![inner_cell],
+                        ..SnapshotNode::default()
+                    },
+                    scroll_bar(),
+                    scroll_bar(),
+                    dictate(),
+                    dictate(),
+                ],
+                ..SnapshotNode::default()
+            }],
+            ..SnapshotNode::default()
+        }
+    }
+
+    #[test]
+    fn actionable_walk_emits_an_indistinguishable_node_once() {
+        let secrets = SecretRegistry::new();
+        let tree = duplicated_messages_tree();
+        let result = compress_tree(&tree, false, &secrets);
+
+        assert_eq!(
+            result.text.matches("label: 'Avery Quinn").count(),
+            1,
+            "a cell wrapped in an identical cell is one row, not two:\n{}",
+            result.text
+        );
+        assert_eq!(
+            result.text.matches("label: 'Dictate'").count(),
+            1,
+            "two dictation buttons at one frame are one row:\n{}",
+            result.text
+        );
+        assert_eq!(
+            result.text.matches("label: 'Vertical scroll bar").count(),
+            1,
+            "two scroll indicators at one frame are one row:\n{}",
+            result.text
+        );
+        assert!(
+            result.text.contains("label: 'Forward'"),
+            "collapsing a duplicate parent must not drop its children:\n{}",
+            result.text
+        );
+
+        let full = compress_tree(&tree, true, &secrets);
+        assert_eq!(full.text.matches("label: 'Avery Quinn").count(), 2);
+        assert_eq!(full.text.matches("label: 'Dictate'").count(), 2);
+        assert_eq!(full.text.matches("label: 'Vertical scroll bar").count(), 2);
+    }
+
+    #[test]
+    fn actionable_walk_preserves_distinct_state_and_focus_nodes_at_same_frame() {
+        let secrets = SecretRegistry::new();
+        let btn_frame = Rect {
+            x: 16.0,
+            y: 120.0,
+            width: 120.0,
+            height: 44.0,
+        };
+        let field_frame = Rect {
+            x: 16.0,
+            y: 200.0,
+            width: 300.0,
+            height: 44.0,
+        };
+        let tree = SnapshotNode {
+            element_type: "Application".to_owned(),
+            label: Some("Demo".to_owned()),
+            frame: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 390.0,
+                height: 844.0,
+            },
+            children: vec![
+                SnapshotNode {
+                    element_type: "Button".to_owned(),
+                    label: Some("Filter".to_owned()),
+                    frame: btn_frame,
+                    is_selected: false,
+                    is_enabled: true,
+                    ..SnapshotNode::default()
+                },
+                SnapshotNode {
+                    element_type: "Button".to_owned(),
+                    label: Some("Filter".to_owned()),
+                    frame: btn_frame,
+                    is_selected: true,
+                    is_enabled: true,
+                    ..SnapshotNode::default()
+                },
+                SnapshotNode {
+                    element_type: "Button".to_owned(),
+                    label: Some("Filter".to_owned()),
+                    frame: btn_frame,
+                    is_selected: false,
+                    is_enabled: false,
+                    ..SnapshotNode::default()
+                },
+                SnapshotNode {
+                    element_type: "TextField".to_owned(),
+                    label: Some("Message".to_owned()),
+                    value: Some("hello world".to_owned()),
+                    frame: field_frame,
+                    has_focus: false,
+                    has_keyboard_focus: false,
+                    ..SnapshotNode::default()
+                },
+                SnapshotNode {
+                    element_type: "TextField".to_owned(),
+                    label: Some("Message".to_owned()),
+                    value: Some("hello world".to_owned()),
+                    frame: field_frame,
+                    has_focus: false,
+                    has_keyboard_focus: true,
+                    ..SnapshotNode::default()
+                },
+                SnapshotNode {
+                    element_type: "TextField".to_owned(),
+                    label: Some("Message".to_owned()),
+                    value: Some("hello world".to_owned()),
+                    frame: field_frame,
+                    has_focus: true,
+                    has_keyboard_focus: false,
+                    ..SnapshotNode::default()
+                },
+            ],
+            ..SnapshotNode::default()
+        };
+
+        let result = compress_tree(&tree, false, &secrets);
+        assert_eq!(result.text.matches("label: 'Filter'").count(), 3);
+        assert!(result.text.contains("label: 'Filter', Selected"));
+        assert!(result.text.contains("label: 'Filter', Disabled"));
+        assert_eq!(result.text.matches("label: 'Message'").count(), 3);
+        assert!(result.text.contains("value: hello world, Keyboard Focused"));
+        assert!(result.text.contains("value: hello world, Focused"));
+        let range = result.focused_value_range.expect(
+            "focused_value_range preserved when focused node shares frame with unfocused sibling",
+        );
+        assert_eq!(
+            &result.text[range.start..range.start + range.len],
+            "hello world"
+        );
     }
 
     #[test]

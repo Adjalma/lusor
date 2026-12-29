@@ -70,6 +70,8 @@ const NSUInteger LusorScrollContainerCollectMax = 64;
 @property (nonatomic) NSUInteger shownTreeIndex;
 /// The nearest collected container above the node being visited.
 @property (nonatomic, weak, nullable) LusorScrollContainer *scrollAncestor;
+/// Identities of the nodes this walk has already emitted.
+@property (nonatomic, strong) NSMutableSet<NSString *> *emittedKeys;
 @end
 
 @implementation LusorTreeWalk
@@ -181,6 +183,28 @@ static BOOL LusorFrameIsFinite(CGRect frame)
     && isfinite(frame.size.width) && isfinite(frame.size.height);
 }
 
+static NSString *LusorEmittedIdentity(XCUIElementType type,
+                                      NSString *identifier,
+                                      NSString *label,
+                                      NSString *placeholder,
+                                      NSString *value,
+                                      CGRect frame,
+                                      BOOL isSelected,
+                                      BOOL isEnabled,
+                                      NSUInteger focusState)
+{
+  return [NSString stringWithFormat:@"%lu\x1f%@\x1f%@\x1f%@\x1f%@\x1f%.1f,%.1f,%.1f,%.1f\x1f%d\x1f%d\x1f%lu",
+          (unsigned long)type,
+          identifier ?: @"",
+          label ?: @"",
+          placeholder ?: @"",
+          value ?: @"",
+          frame.origin.x, frame.origin.y, frame.size.width, frame.size.height,
+          isSelected ? 1 : 0,
+          isEnabled ? 1 : 0,
+          (unsigned long)focusState];
+}
+
 /// Element types an agent acts on directly; every other type is not.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wswitch-enum"
@@ -234,6 +258,7 @@ static BOOL LusorIsInteractiveType(XCUIElementType type)
   walk.screen = (LusorFrameIsFinite(screen) && !CGRectIsEmpty(screen)) ? screen : CGRectNull;
   walk.result = [LusorCompressedTreeResult new];
   walk.scrollContainers = [NSMutableArray array];
+  walk.emittedKeys = [NSMutableSet set];
   [self visit:root depth:0 emittedDepth:0 ancestorLabel:@"" ancestorInteractive:NO walk:walk];
   walk.result.text = walk.out.copy;
   walk.result.scrollContainers = walk.scrollContainers;
@@ -292,6 +317,9 @@ ancestorInteractive:(BOOL)ancestorInteractive
   }
   BOOL keyboardFocused = [node respondsToSelector:@selector(hasKeyboardFocus)] && node.hasKeyboardFocus;
   BOOL focused = keyboardFocused || node.hasFocus;
+  BOOL isSelected = node.isSelected;
+  BOOL isEnabled = node.isEnabled;
+  NSUInteger focusState = keyboardFocused ? 2 : (focused ? 1 : 0);
   BOOL firstFocused = focused && nil == result.focusedSnapshot;
   if (firstFocused) {
     result.focusedSnapshot = node;
@@ -349,6 +377,14 @@ ancestorInteractive:(BOOL)ancestorInteractive
                       ancestorLabel:ancestorLabel
                 ancestorInteractive:ancestorInteractive];
   }
+  if (emit && !isRoot && !walk.fullTree) {
+    NSString *identity = LusorEmittedIdentity(type, identifier, label, placeholder, value, frame, isSelected, isEnabled, focusState);
+    if ([walk.emittedKeys containsObject:identity]) {
+      emit = NO;
+    } else {
+      [walk.emittedKeys addObject:identity];
+    }
+  }
   // The [N] this node's line gets in the returned tree.
   if (emit && !isRoot && LusorFrameIsFinite(frame)) {
     walk.shownTreeIndex += 1;
@@ -387,10 +423,10 @@ ancestorInteractive:(BOOL)ancestorInteractive
       }
       [out appendString:value];
     }
-    if (node.isSelected) {
+    if (isSelected) {
       [out appendString:@", Selected"];
     }
-    if (!node.isEnabled) {
+    if (!isEnabled) {
       [out appendString:@", Disabled"];
     }
     if (keyboardFocused) {
