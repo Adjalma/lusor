@@ -261,6 +261,73 @@ async function listenOnEphemeralPort(): Promise<{ server: Server; port: number }
 }
 
 describe("AdbDriver input", () => {
+  test("a focused append moves to the end of the whole field without tapping it again", async () => {
+    const { driver, readCalls } = makeArgvAdbStub("append", 'if [ "$4" = getprop ]; then echo 33; fi');
+    const target = { bounds: { left: 32, top: 208, right: 688, bottom: 296 } };
+    const result = await driver.dispatch({ verb: "type", params: { target, text: " draft", clear: false, append_at_end: true } });
+    expect(result).toMatchObject({ answered: true, reply: { ok: true } });
+    expect(readCalls().filter((c) => c[3] === "input").map((c) => c.slice(4))).toEqual([
+      ["keycombination", "113", "123"],
+      ["text", "%sdraft"],
+    ]);
+  });
+
+  test.each(["32", "unknown"])("does not type when Ctrl+End is unreliable on SDK %s", async (sdk) => {
+    const { driver, readCalls } = makeArgvAdbStub("append-" + sdk, `if [ "$4" = getprop ]; then echo ${sdk}; fi`);
+    const result = await driver.dispatch({ verb: "type", params: { text: "draft", clear: false, append_at_end: true } });
+    expect(result).toMatchObject({ answered: false, unsupported: true, error: expect.stringContaining("clear: true") });
+    expect(readCalls().filter((c) => c[3] === "input")).toEqual([]);
+  });
+
+  test.each([
+    { name: "nonzero exit", first: "echo 33; exit 1" },
+    { name: "invalid output", first: "echo 33broken" },
+  ])("retries a transient SDK probe failure and caches the valid result, $name", async ({ name, first }) => {
+    const { driver, readCalls } = makeArgvAdbStub("append-" + name, `
+if [ "$4" = getprop ]; then
+  if [ ! -f "$0.probed" ]; then
+    touch "$0.probed"
+    ${first}
+  else
+    echo 33
+  fi
+fi`);
+    const append = () => driver.dispatch({ verb: "type", params: { text: "draft", clear: false, append_at_end: true } });
+    expect(await append()).toMatchObject({ answered: false, unsupported: true });
+    expect(readCalls().filter((c) => c[3] === "input")).toEqual([]);
+    expect(await append()).toMatchObject({ reply: { ok: true } });
+    expect(await append()).toMatchObject({ reply: { ok: true } });
+    expect(readCalls().filter((c) => c[3] === "getprop")).toHaveLength(2);
+  });
+
+  test("keeps long ASCII appends marked secret off the clipboard", async () => {
+    const { driver, readCalls } = makeArgvAdbStub("append-sensitive", 'if [ "$4" = getprop ]; then echo 33; fi');
+    const text = "abcdefghijklmnopqrstuvwxyz";
+    const params = { text, clear: false, append_at_end: true, secret: true };
+    expect(await driver.dispatch({ verb: "type", params })).toMatchObject({ reply: { ok: true } });
+    expect(readCalls().map((c) => c.slice(3))).toEqual([
+      ["getprop", "ro.build.version.sdk"],
+      ["input", "keycombination", "113", "123"],
+      ["input", "text", text],
+    ]);
+  });
+
+  test("does not type if positioning the cursor fails", async () => {
+    const { driver, readCalls } = makeArgvAdbStub("append-error", 'if [ "$4" = getprop ]; then echo 33; else exit 1; fi');
+    const result = await driver.dispatch({ verb: "type", params: { text: "draft", clear: false, append_at_end: true } });
+    expect(result).toMatchObject({ answered: true, reply: { ok: false } });
+    expect(readCalls().filter((c) => c[3] === "input").map((c) => c[4])).toEqual(["keycombination"]);
+  });
+
+  test("a targeted retype after clearing still focuses the field without moving to the end", async () => {
+    const target = { bounds: { left: 32, top: 208, right: 688, bottom: 296 } };
+    expect(await send("type", { target, text: "draft", clear: false })).toMatchObject({ reply: { ok: true } });
+    expect(calls().map((c) => c.slice(3))).toEqual([
+      ["input", "tap", "360", "252"],
+      ["input", "text", "draft"],
+    ]);
+  });
+
   test("refuses NUL bytes before running adb", async () => {
     const out = await send("type", { text: "pass\0word", clear: true, target: { bounds: { left: 0, top: 0, right: 10, bottom: 10 } } });
     expect(out).toMatchObject({ answered: true, reply: { ok: false, error: "type: text may not contain NUL bytes" } });
@@ -505,12 +572,18 @@ describe("parseUiautomatorXml", () => {
     expect(parseUiautomatorXml(XML, { width: 1080, height: 2400 }).some((n) => "drawing_order" in n)).toBe(false);
   });
 
+  test("decodes a field hint independently of its text", () => {
+    const xml = '<hierarchy><node class="android.widget.EditText" text="Plan" hint="Title &amp; date" bounds="[0,0][1080,200]"/></hierarchy>';
+    expect(parseUiautomatorXml(xml, { width: 1080, height: 2400 })[0]).toMatchObject({ text: "Plan", hint: "Title & date" });
+  });
+
   test("keeps the words of a password field out of the tree", () => {
     const xml = `<hierarchy rotation="0"><node class="android.widget.EditText" resource-id="com.example:id/password" text="hunter2" `
-      + `content-desc="hunter2" password="true" focusable="true" bounds="[0,0][1080,200]" /></hierarchy>`;
+      + `content-desc="hunter2" hint="private hint" password="true" focusable="true" bounds="[0,0][1080,200]" /></hierarchy>`;
     const [field] = parseUiautomatorXml(xml, { width: 1080, height: 2400 });
     expect(field).toMatchObject({ resource_id: "com.example:id/password", text: null, content_desc: null, flags: { focusable: true, password: true } });
     expect(JSON.stringify(field)).not.toContain("hunter2");
+    expect(JSON.stringify(field)).not.toContain("private hint");
     expect(parseUiautomatorXml(XML, { width: 1080, height: 2400 }).map((n) => n.flags.password)).toEqual([undefined, undefined, undefined]);
   });
 
@@ -976,7 +1049,7 @@ describe("AdbDriver Unicode/Hangul typing and ClipHelper fallback", () => {
   });
 
   test("types Korean Hangul, mixed Unicode, multi-line, leading dash, quotes, and emoji via cmd clipboard when supported", async () => {
-    const { driver: stub, readCalls } = makeAdbStub("adb-cmd-clip-ok", "exit 0");
+    const { driver: stub, readCalls } = makeAdbStub("adb-cmd-clip-ok", 'if [ "$4" = getprop ]; then echo 33; fi');
 
     expect(await stub.dispatch({ verb: "type", params: { text: "강남 맛집" } })).toMatchObject({
       answered: true,
