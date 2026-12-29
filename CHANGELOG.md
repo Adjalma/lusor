@@ -4,6 +4,13 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.25 (2026-12-29)
+
+### Fixed
+
+- **Short iOS idle wait timeouts (`apps/ios-wda`, `crates/lusor-ios-runner`).** Moved the `LusorWaitForIdle` timeout check into `lusor-ios-runner` (`idle_wait_used_bound` / `lusor_runner_idle_wait_used_bound`) and capped the slack at the lesser of 100 ms and one tenth of the bound so sub-second waits down to the 100 ms floor distinguish instant settles from timeouts while bounds of 1 s and above keep existing behavior. [#194](https://github.com/lusor-ai/lusor/pull/194) by [@rohitsux](https://github.com/rohitsux).
+- **Unfolded dual-display iPhone screenshots, orientation, and HID targeting (`crates/lusor-ios-native`).** Added active-display discovery and candidate selection, black-frame validation, dynamic portrait and landscape bounds tracking, and verified active-display HID touch routing so unfolded dual-display iPhones (`iPhone Duo` / `iPhone19,4`) capture live screenshots and route touches to the active screen instead of returning black frames or targeting the cover display. Reported by [@vladimirstibr](https://github.com/vladimirstibr) ([lusor-ai/phone-cli#11](https://github.com/lusor-ai/phone-cli/issues/11)).
+
 ## 0.7.24 (2026-12-29)
 
 ### Fixed
