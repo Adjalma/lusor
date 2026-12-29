@@ -20,6 +20,28 @@
 
 set -euo pipefail
 
+RUSTUP_LOCK_DIR=""
+RUSTUP_RECOVER_LOCK_DIR=""
+
+release_rustup_lock() {
+  if [ -n "${RUSTUP_RECOVER_LOCK_DIR:-}" ]; then
+    rmdir "$RUSTUP_RECOVER_LOCK_DIR" 2>/dev/null || true
+    RUSTUP_RECOVER_LOCK_DIR=""
+  fi
+  if [ -n "${RUSTUP_LOCK_DIR:-}" ]; then
+    rm -f "$RUSTUP_LOCK_DIR/pid" "$RUSTUP_LOCK_DIR/.pid.$$" 2>/dev/null || true
+    rmdir "$RUSTUP_LOCK_DIR" 2>/dev/null || true
+    RUSTUP_LOCK_DIR=""
+  fi
+}
+
+on_rustup_lock_signal() {
+  local sig="$1"
+  release_rustup_lock
+  trap - EXIT INT TERM
+  kill -s "$sig" "$$"
+}
+
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "error: lusor-ios-runner requires the Apple iOS SDK and must be built on macOS" >&2
   exit 1
@@ -55,9 +77,119 @@ ensure_cargo_targets() {
       fi
     done
     if [ "${#missing[@]}" -gt 0 ]; then
-      rustup target add "${missing[@]}" >/dev/null
+      add_cargo_targets "${missing[@]}"
     fi
   fi
+}
+
+# INVARIANT: Serialize rustup target add across parallel Xcode targets so they do not race on ~/.rustup/downloads/*.partial.
+add_cargo_targets() {
+  local lock_root="${TMPDIR:-/tmp}"
+  while [ "${#lock_root}" -gt 1 ] && [ "${lock_root%/}" != "$lock_root" ]; do
+    lock_root="${lock_root%/}"
+  done
+  mkdir -p "$lock_root"
+
+  local lock_uid
+  lock_uid="$(id -u)"
+  local lock
+  if [ "$lock_root" = "/" ]; then
+    lock="/lusor-ios-runner-rustup-${lock_uid}.lock"
+  else
+    lock="${lock_root}/lusor-ios-runner-rustup-${lock_uid}.lock"
+  fi
+  local recover_lock="${lock}.recover"
+
+  trap release_rustup_lock EXIT
+  trap 'on_rustup_lock_signal INT' INT
+  trap 'on_rustup_lock_signal TERM' TERM
+
+  local waited=0
+  local missing_pid_waited=0
+  while ! mkdir "$lock" 2>/dev/null; do
+    if [ -f "$lock/pid" ]; then
+      missing_pid_waited=0
+      local owner_pid
+      owner_pid="$(cat "$lock/pid" 2>/dev/null || true)"
+      case "$owner_pid" in
+        ''|*[!0-9]*)
+          owner_pid=""
+          ;;
+      esac
+      if [ -n "$owner_pid" ] && ! kill -0 "$owner_pid" 2>/dev/null; then
+        if mkdir "$recover_lock" 2>/dev/null; then
+          RUSTUP_RECOVER_LOCK_DIR="$recover_lock"
+          local recovered=0
+          local recheck_pid
+          recheck_pid="$(cat "$lock/pid" 2>/dev/null || true)"
+          if [ "$recheck_pid" = "$owner_pid" ] && ! kill -0 "$recheck_pid" 2>/dev/null; then
+            local stale_dir="${lock}.stale.$$"
+            if mv "$lock" "$stale_dir" 2>/dev/null; then
+              rm -rf "$stale_dir" 2>/dev/null || true
+              recovered=1
+            fi
+          fi
+          rmdir "$recover_lock" 2>/dev/null || true
+          RUSTUP_RECOVER_LOCK_DIR=""
+          if [ "$recovered" -eq 1 ]; then
+            continue
+          fi
+        fi
+      fi
+    elif [ -d "$lock" ]; then
+      missing_pid_waited=$((missing_pid_waited + 1))
+      if [ "$missing_pid_waited" -ge 5 ]; then
+        if mkdir "$recover_lock" 2>/dev/null; then
+          RUSTUP_RECOVER_LOCK_DIR="$recover_lock"
+          local recovered=0
+          if [ -d "$lock" ] && [ ! -e "$lock/pid" ]; then
+            local stale_dir="${lock}.stale.$$"
+            if mv "$lock" "$stale_dir" 2>/dev/null; then
+              rm -rf "$stale_dir" 2>/dev/null || true
+              recovered=1
+            fi
+          fi
+          rmdir "$recover_lock" 2>/dev/null || true
+          RUSTUP_RECOVER_LOCK_DIR=""
+          missing_pid_waited=0
+          if [ "$recovered" -eq 1 ]; then
+            continue
+          fi
+        fi
+      fi
+    fi
+
+    if [ "$waited" -ge 600 ]; then
+      echo "error: timed out after ${waited}s waiting for $lock" >&2
+      trap - EXIT INT TERM
+      return 1
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+
+  RUSTUP_LOCK_DIR="$lock"
+  printf '%s\n' "$$" > "$lock/.pid.$$"
+  mv -f "$lock/.pid.$$" "$lock/pid"
+
+  local installed
+  installed="$(rustup target list --installed)"
+  local still_missing=()
+  local t
+  for t in "$@"; do
+    if ! printf '%s\n' "$installed" | grep -qx "$t"; then
+      still_missing+=("$t")
+    fi
+  done
+
+  local status=0
+  if [ "${#still_missing[@]}" -gt 0 ]; then
+    rustup target add "${still_missing[@]}" || status=$?
+  fi
+
+  release_rustup_lock
+  trap - EXIT INT TERM
+  return "$status"
 }
 
 build_targets() {
