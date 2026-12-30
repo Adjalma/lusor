@@ -120,8 +120,9 @@ def sync_detailed(
 
      Lists the screens of an app that are already known, as `app://`
     addresses `scrape` can follow. It answers at once: it reads what this
-    workspace's runs recorded (every scrape and agent run records the
-    screens it passes through) plus the base map Lusor ships, and it never
+    workspace's runs recorded (every hosted crawl, scrape, interact, and
+    agent run records the screens it passes through) plus the base map
+    Lusor ships, and it never
     opens the app or walks a phone.
 
     A recorded map is per platform, because the names on screen are:
@@ -172,8 +173,9 @@ def sync(
 
      Lists the screens of an app that are already known, as `app://`
     addresses `scrape` can follow. It answers at once: it reads what this
-    workspace's runs recorded (every scrape and agent run records the
-    screens it passes through) plus the base map Lusor ships, and it never
+    workspace's runs recorded (every hosted crawl, scrape, interact, and
+    agent run records the screens it passes through) plus the base map
+    Lusor ships, and it never
     opens the app or walks a phone.
 
     A recorded map is per platform, because the names on screen are:
@@ -219,8 +221,9 @@ async def asyncio_detailed(
 
      Lists the screens of an app that are already known, as `app://`
     addresses `scrape` can follow. It answers at once: it reads what this
-    workspace's runs recorded (every scrape and agent run records the
-    screens it passes through) plus the base map Lusor ships, and it never
+    workspace's runs recorded (every hosted crawl, scrape, interact, and
+    agent run records the screens it passes through) plus the base map
+    Lusor ships, and it never
     opens the app or walks a phone.
 
     A recorded map is per platform, because the names on screen are:
@@ -269,8 +272,9 @@ async def asyncio(
 
      Lists the screens of an app that are already known, as `app://`
     addresses `scrape` can follow. It answers at once: it reads what this
-    workspace's runs recorded (every scrape and agent run records the
-    screens it passes through) plus the base map Lusor ships, and it never
+    workspace's runs recorded (every hosted crawl, scrape, interact, and
+    agent run records the screens it passes through) plus the base map
+    Lusor ships, and it never
     opens the app or walks a phone.
 
     A recorded map is per platform, because the names on screen are:

@@ -25,7 +25,7 @@ class Busy:
     between changes). Any authenticated request
     can also get `rate_limit_exceeded` when the API's request rate limit
     is exceeded; it comes with a `Retry-After` header in seconds. A
-    `/v1/data/*` lookup can also answer `rate_limited` when the target
+    `/v1/web/*` lookup can also answer `rate_limited` when the target
     data source temporarily rate-limits the request (no credits charged).
 
         Attributes:

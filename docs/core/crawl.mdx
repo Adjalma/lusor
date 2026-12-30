@@ -3,7 +3,7 @@ title: "Crawl"
 description: "Crawl multi-screen Android and iPhone apps into Markdown from an app:// address and record screen addresses for Map."
 ---
 
-Lusor Crawl starts at an `app://` address on a real Android or iPhone, opens each row and tab up to `limit` pages and `maxDiscoveryDepth`, and returns every visited screen as Markdown. Hosted screen crawls also record the screens they walk so [Map](/core/map) can list those `app://` addresses afterwards without touching a phone (the local CLI has no `map` command, and hosted video feed crawls do not use the screen walker).
+Lusor Crawl starts at an `app://` address on a real Android or iPhone, opens each row and tab up to `limit` pages and `maxDiscoveryDepth`, and returns every visited screen as Markdown. Hosted screen crawls also record the screens and named steps they traverse into your workspace map ([Scrape](/core/scrape), [Interact](/interact), and [Agent](/core/agent) runs also contribute), so [Map](/core/map) can list those `app://` addresses afterwards without opening the app or holding a phone. Local crawls (`npx lusor-ai crawl`) and video feed crawls (`formats: ["video"]`) do not update the workspace map; [`phone walk`](/core/phone-cli) builds a separate local map file.
 
 Each page is read the way [Scrape](/core/scrape) reads one. Use crawl to collect a whole section of an app or learn an app you have not mapped yet. To read one page you already have an address for, use [Scrape](/core/scrape). For work that needs judgment, such as signing in or searching, use [Agent](/core/agent) or [Interact](/interact).
 
@@ -63,8 +63,8 @@ curl "https://api.lusor.ai/v1/crawl/$TASK_ID" \
 ```ts TypeScript
 const { id } = await lusor.startCrawl("app://settings/general", { limit: 30 });
 
-const job = await lusor.getCrawlStatus(id);
-console.log(job.status, job.completed, job.creditsUsed);
+const crawl = await lusor.getCrawlStatus(id);
+console.log(crawl.status, crawl.completed, crawl.creditsUsed);
 ```
 
 </CodeGroup>
@@ -301,7 +301,7 @@ From code, `runLocal` in the harness at `apps/agent-service` of [`lusor-ai/lusor
 
 ### How does Crawl populate Map addresses for an app?
 
-As a hosted screen crawl walks tabs and list rows, Lusor records each visited `app://` address. Calling [Map](/core/map) afterwards returns those known addresses immediately without waking or opening the phone. Local CLI crawls do not populate Map because the local CLI has no `map` command, and hosted video feed crawls do not use the screen walker.
+As a hosted screen crawl walks tabs and list rows, Lusor returns the pages it reads and records each visited `app://` address and named step into your workspace map ([Scrape](/core/scrape), [Interact](/interact), and [Agent](/core/agent) runs also contribute). Calling [Map](/core/map) afterwards lists those known addresses immediately without opening the app or holding a phone. Local CLI crawls (`npx lusor-ai crawl`) and video feed crawls (`formats: ["video"]`) do not update the workspace map; [`phone walk`](/core/phone-cli) in `phone-cli` builds a separate local `app-map.json` file instead.
 
 ### How do I stop Crawl from tapping sign-out, payment, or destructive rows?
 

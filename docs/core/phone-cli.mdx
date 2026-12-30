@@ -22,7 +22,7 @@ In `v0.4.0`, prebuilt npm release binaries ship for macOS (`arm64`, `x64`) and L
 
 - **Core control and screen reading.** `devices`, `doctor`, `snapshot`/`tree`, `read [-i]` (Markdown output by default), `tap`, `type`, `swipe`, `scroll`, `press`, `open`, and `screenshot`.
 - **Browser and WebView inspection.** `phone browser` (keeping `phone cdp` as an alias), `phone browser call` for raw JSON-RPC, and a loopback iOS 27+ Safari and WebView WebKit Inspector WebSocket bridge (`phone browser ws` with `--protocol <webkit|cdp>` and `--cdp-compat`).
-- **App maps, walking, and Live View.** `phone map <show|route|validate|sanitize|record>`, zero-LLM-key local BFS exploration with `phone walk`, and local loopback browser Live View with `phone live`.
+- **App maps, walking, and Live View.** `phone map <show|route|validate|sanitize|record>`, zero-LLM-key local BFS exploration with `phone walk` (which builds a separate local `app-map.json` file on your machine rather than updating your hosted Lusor Cloud workspace map), and local loopback browser Live View with `phone live`.
 - **Session recording and offline analysis.** `phone record` (timestamped `steps.json`, PNG keyframes, optional `recording.mp4`, `audio.wav`, `--sanitize`, and `replay.sh`) and `phone watch` (pure-Rust scene-change and stall or cycle loop detection, optional local `tesseract` OCR, optional local Whisper transcription, and opt-in BYOK vision OCR).
 
 ## Supported platforms
@@ -186,7 +186,7 @@ All 19 flat CLI commands ship in `v0.4.0`:
 | `screenshot` | `phone screenshot [path] [--base64]` | Save a PNG screenshot to `path` or a default path, or print base64-encoded PNG data with `--base64`. |
 | `browser` (`cdp`) | `phone browser <tabs\|ws\|url [new-url]\|eval <expr>\|call <method> [params-json]> [--port <n>] [--tab <id-or-index>] [--protocol <webkit\|cdp>] [--cdp-compat]` | List browser tabs, print or serve WebSocket endpoints, evaluate JavaScript, read or navigate URLs, or call raw JSON-RPC methods over Android Chrome/WebView CDP and the iOS 27+ WebKit Inspector bridge. `--protocol` and `--cdp-compat` apply only to `ws` (cannot combine `--protocol webkit` with `--cdp-compat`). In `--cloud` mode, only `ws` with `--device <id>` is supported for Cloud Android (`tabs`, `eval`, `url`, and `call` are local-only). |
 | `map` | `phone map <show\|route\|validate\|sanitize\|record> ...` | Render (`compact`, `markdown`, `json`, `mermaid`), route (`--to`, `--app`, `--from-title`, `--max-depth`), validate (`--strict`), scrub PII and raw point edges (`--out`, `--in-place`, `--drop-points`), or record (`--out`, `--steps`, `--interval-ms`, `--sanitize`, local-only) canonical `app-map.json` files. |
-| `walk` | `phone walk [--app <app>] [--max-steps <n>] [--max-depth <n>] [--out <path>] [--checkpoint <path>] [--resume <path>] [--sanitize] [--dry-run]` | Explore a local app via BFS with zero LLM API keys, a built-in safety denylist, and atomic `0600` checkpoints. Local-only. |
+| `walk` | `phone walk [--app <app>] [--max-steps <n>] [--max-depth <n>] [--out <path>] [--checkpoint <path>] [--resume <path>] [--sanitize] [--dry-run]` | Explore a local app via BFS with zero LLM API keys, a built-in safety denylist, and atomic `0600` checkpoints to build a separate local `app-map.json` file (does not update the hosted workspace map populated by hosted [Crawl](/core/crawl)). Local-only. |
 | `live` | `phone live [--port <0..65535>] [--interval-ms <100..10000>] [--read-only] [--open]` | Serve a local `127.0.0.1` browser Live View with element overlays, CSRF-protected controls, and copyable `phone` commands. Local-only. |
 | `record` | `phone record [--out <dir>] [--max-steps <1..500>] [--interval-ms <200..10000>] [--duration-s <1..600>] [--video] [--audio [--audio-device <name>]] [--sanitize] [--script]` | Record timestamped `steps.json` (`0600`) and PNG keyframes into a private `0700` directory, with optional `recording.mp4`, `audio.wav`, PII redaction, and `replay.sh`. Local-only. |
 | `watch` | `phone watch <recording-dir-or-video> [--ocr auto\|tesseract\|byok\|none] [--transcribe auto\|whisper\|none] [--byok-url <url>] [--byok-model <name>] [--max-frames <1..500>] [--fps <0.1..10.0>] [--loop-threshold <2..20>] [--out <path>] [--format compact\|markdown\|json]` | Analyze a `phone record` directory or standalone video offline for scene changes and stall or cycle loops in pure Rust, with optional local `tesseract` OCR, local Whisper transcription, or opt-in BYOK vision OCR. Local-only, CLI-only. |
@@ -195,7 +195,7 @@ All 19 flat CLI commands ship in `v0.4.0`:
 
 ## Switching to Lusor Cloud with `--cloud`
 
-When you want unattended runs, clean wipes between jobs, or parallel phones, create an API key in the [Lusor app](https://app.lusor.ai), load `LUSOR_API_KEY` from your secret manager or an untracked `.env` file, and pass `--cloud` to run control commands and `phone mcp` against Lusor Cloud iPhones and Cloud Androids:
+When you want unattended runs, clean wipes between runs, or parallel phones, create an API key in the [Lusor app](https://app.lusor.ai), load `LUSOR_API_KEY` from your secret manager or an untracked `.env` file, and pass `--cloud` to run control commands and `phone mcp` against Lusor Cloud iPhones and Cloud Androids:
 
 ```bash
 phone doctor cloud

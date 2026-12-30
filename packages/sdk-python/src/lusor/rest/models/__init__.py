@@ -26,6 +26,10 @@ from .agent_turn_dispatch_response_data_recording_state import AgentTurnDispatch
 from .agent_turn_dispatch_response_data_recording_state_status import AgentTurnDispatchResponseDataRecordingStateStatus
 from .agent_turn_page import AgentTurnPage
 from .agent_turn_page_response import AgentTurnPageResponse
+from .ai_search_citation import AiSearchCitation
+from .ai_search_data import AiSearchData
+from .ai_search_data_mode import AiSearchDataMode
+from .ai_search_engine import AiSearchEngine
 from .amazon_product_data import AmazonProductData
 from .amazon_search_data import AmazonSearchData
 from .amazon_search_item import AmazonSearchItem
@@ -102,6 +106,11 @@ from .create_session_result import CreateSessionResult
 from .create_session_result_status import CreateSessionResultStatus
 from .create_skill_input import CreateSkillInput
 from .create_skill_input_result_schema_type_0 import CreateSkillInputResultSchemaType0
+from .data_ai_search_bing_copilot_input import DataAiSearchBingCopilotInput
+from .data_ai_search_google_input import DataAiSearchGoogleInput
+from .data_ai_search_google_input_mode import DataAiSearchGoogleInputMode
+from .data_ai_search_query_input import DataAiSearchQueryInput
+from .data_ai_search_response import DataAiSearchResponse
 from .data_amazon_product_input import DataAmazonProductInput
 from .data_amazon_product_response import DataAmazonProductResponse
 from .data_amazon_search_input import DataAmazonSearchInput
@@ -650,6 +659,10 @@ __all__ = (
     "AgentTurnDispatchResponseDataRecordingStateStatus",
     "AgentTurnPage",
     "AgentTurnPageResponse",
+    "AiSearchCitation",
+    "AiSearchData",
+    "AiSearchDataMode",
+    "AiSearchEngine",
     "AmazonProductData",
     "AmazonSearchData",
     "AmazonSearchItem",
@@ -726,6 +739,11 @@ __all__ = (
     "CreateSessionResultStatus",
     "CreateSkillInput",
     "CreateSkillInputResultSchemaType0",
+    "DataAiSearchBingCopilotInput",
+    "DataAiSearchGoogleInput",
+    "DataAiSearchGoogleInputMode",
+    "DataAiSearchQueryInput",
+    "DataAiSearchResponse",
     "DataAmazonProductInput",
     "DataAmazonProductResponse",
     "DataAmazonSearchInput",

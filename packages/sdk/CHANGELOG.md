@@ -4,6 +4,23 @@ All notable changes to `@lusor/sdk` are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this
 package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 3.0.0 (2026-12-30)
+
+### Breaking Changes
+
+- Renamed `client.data` (`DataClient`) to `client.web` (`WebClient`) and moved all 29 hosted lookup routes from `/v1/data/*` to `/v1/web/*`.
+- Simplified `interact` `code` scripts to the direct phone-native `phone` handle (`phone.snapshot()`, `phone.screenshot()`, `phone.tap()`, `phone.longTap()`, `phone.type()`, `phone.press()`, `phone.back()`, `phone.home()`, `phone.scroll()`, `phone.swipe()`, `phone.open()`, `phone.wait()`, `phone.text()`, `phone.visible()`, `phone.count()`, plus `phone.clipboard`, `phone.notifications`, and `phone.files`), removed the browser-style `page` handle and `getBy*` locator chains, and kept real Android Chrome CDP on `lusor.device(id).browser()` and `cdpEndpoint()`.
+
+### Added
+
+- Added `web.aiSearch` with six hosted AI search methods (`chatgpt`, `claude`, `perplexity`, `gemini`, `google`, `bingCopilot`) and typed models (`AiSearchCitation`, `AiSearchData`, `AiSearchEngine`, `DataAiSearchQueryInput`, `DataAiSearchResponse`, `DataReadSource.AiSearch`).
+- Added multi-region Cloud Android options: `deviceRegion` on `devices.previewDeploy`, `country` on `devices.createPayg`, and `cloudAndroidRegions` on `devices.listInternetLocations`.
+- Added optional `skillLanguage` (`"en" | "ko"`) on `agent`, `agents.turns.create`, `devices.sessions.create`, and `sessions.continue`.
+
+### Changed
+
+- Updated `README.md` and `Client.ts` documentation and examples for `client.web.*`, flat `phone.*` `interact` scripts, and `/v1/web/*` error responses.
+
 ## 2.3.0 - 2026-12-24
 
 Added:
@@ -29,7 +46,7 @@ Added:
 - Generated pay-as-you-go timed Cloud Android request and response types (and generated `DevicesClient` methods `createPayg`, `pausePayg`, `resumePayg`, and `deletePayg`), plus timed power-state fields on `Device`.
 - Updated billing, onboarding, and agent roster response fields, including `isPrimary` on agent roster rows, `githubStarBonus` on billing plan responses, and updated onboarding task and Cloud iPhone billing fields.
 
-## Unreleased (3.0.0)
+## 2.1.0 (2026-12-17)
 
 Added:
 
@@ -50,20 +67,6 @@ Added:
   workspace's library, `files.rename({ fileId, name })` renames one and
   `files.delete({ fileId })` deletes one. New errors `LengthRequiredError` (411)
   and `ContentTooLargeError` (413).
-
-Changed:
-
-- Simplified `interact` `code` scripts to the direct phone-native `phone`
-  handle (`phone.snapshot()`, `phone.screenshot()`, `phone.tap()`,
-  `phone.longTap()`, `phone.type()`, `phone.press()`, `phone.back()`,
-  `phone.home()`, `phone.scroll()`, `phone.swipe()`, `phone.open()`,
-  `phone.wait()`, `phone.text()`, `phone.visible()`, `phone.count()`, plus
-  `phone.clipboard`, `phone.notifications`, and `phone.files`), accepting
-  targets directly (`"e4"`, `{ ref, seq? }`,
-  `{ text | desc | id | res, index? }`, `{ describe }`, or `{ x, y }`). The
-  browser-style `page` handle and `getBy*` locator chains are removed; real
-  Android Chrome CDP remains on `lusor.device(id).browser()` and
-  `cdpEndpoint()`.
 
 Removed:
 

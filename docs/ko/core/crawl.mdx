@@ -3,7 +3,7 @@ title: "Crawl"
 description: "실제 Android 및 iPhone 앱을 app:// 주소에서 여러 화면에 걸쳐 Markdown으로 크롤링하고, Map을 위해 화면 주소를 기록합니다."
 ---
 
-Lusor Crawl은 실제 Android 또는 iPhone에서 `app://` 주소로 시작해, `limit` 페이지와 `maxDiscoveryDepth`까지 각 행과 탭을 열고, 방문한 모든 화면을 Markdown으로 반환합니다. 호스팅 화면 크롤링은 순회한 화면도 기록하므로, 이후 [Map](/ko/core/map)이 휴대폰을 건드리지 않고도 해당 `app://` 주소를 나열할 수 있습니다 (로컬 CLI에는 `map` 명령이 없고, 호스팅 비디오 피드 크롤링은 화면 워커를 사용하지 않습니다).
+Lusor Crawl은 실제 Android 또는 iPhone에서 `app://` 주소로 시작해, `limit` 페이지와 `maxDiscoveryDepth`까지 각 행과 탭을 열고, 방문한 모든 화면을 Markdown으로 반환합니다. 호스팅 화면 크롤링은 순회한 화면과 이름 있는 단계를 워크스페이스 맵에도 기록하므로([Scrape](/ko/core/scrape), [Interact](/ko/interact), [Agent](/ko/core/agent) 실행도 함께 기여), 이후 [Map](/ko/core/map)이 앱을 열거나 휴대폰을 점유하지 않고도 해당 `app://` 주소를 나열할 수 있습니다. 로컬 크롤링(`npx lusor-ai crawl`)과 비디오 피드 크롤링(`formats: ["video"]`)은 워크스페이스 맵을 업데이트하지 않으며, [`phone walk`](/ko/core/phone-cli)는 별도의 로컬 맵 파일을 생성합니다.
 
 각 페이지는 [Scrape](/ko/core/scrape)가 페이지 하나를 읽는 방식과 동일하게 읽힙니다. 앱의 한 섹션 전체를 수집하거나 아직 매핑하지 않은 앱을 파악하려면 Crawl을 사용하세요. 이미 주소를 알고 있는 페이지 하나를 읽으려면 [Scrape](/ko/core/scrape)를 사용하세요. 로그인이나 검색처럼 판단이 필요한 작업에는 [Agent](/ko/core/agent) 또는 [Interact](/ko/interact)를 사용하세요.
 
@@ -63,8 +63,8 @@ curl "https://api.lusor.ai/v1/crawl/$TASK_ID" \
 ```ts TypeScript
 const { id } = await lusor.startCrawl("app://settings/general", { limit: 30 });
 
-const job = await lusor.getCrawlStatus(id);
-console.log(job.status, job.completed, job.creditsUsed);
+const crawl = await lusor.getCrawlStatus(id);
+console.log(crawl.status, crawl.completed, crawl.creditsUsed);
 ```
 
 </CodeGroup>
@@ -301,7 +301,7 @@ npx lusor-ai crawl app://tiktok --formats video --limit 5 --prompt "Which produc
 
 ### Crawl은 앱의 Map 주소를 어떻게 채우나요?
 
-호스팅 화면 크롤링이 탭과 목록 행을 순회하면서 Lusor는 방문한 각 `app://` 주소를 기록합니다. 이후 [Map](/ko/core/map)을 호출하면 휴대폰을 깨우거나 열지 않고도 알려진 주소를 즉시 반환합니다. 로컬 CLI 크롤링은 로컬 CLI에 `map` 명령이 없어 Map을 채우지 않으며, 호스팅 비디오 피드 크롤링은 화면 워커를 사용하지 않습니다.
+호스팅 화면 크롤링이 탭과 목록 행을 순회하면서 Lusor는 읽은 페이지를 반환하고 방문한 각 `app://` 주소와 이름 있는 단계를 워크스페이스 맵에 기록합니다([Scrape](/ko/core/scrape), [Interact](/ko/interact), [Agent](/ko/core/agent) 실행도 함께 기여합니다). 이후 [Map](/ko/core/map)을 호출하면 앱을 열거나 휴대폰을 점유하지 않고도 알려진 주소를 즉시 나열합니다. 로컬 CLI 크롤링(`npx lusor-ai crawl`)과 비디오 피드 크롤링(`formats: ["video"]`)은 워크스페이스 맵을 업데이트하지 않으며, `phone-cli`의 [`phone walk`](/ko/core/phone-cli)는 별도의 로컬 `app-map.json` 파일을 생성합니다.
 
 ### Crawl이 로그아웃, 결제, 파괴적인 행을 탭하지 않게 하려면 어떻게 하나요?
 

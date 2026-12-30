@@ -22,7 +22,7 @@ phone snapshot
 
 - **기본 제어 및 화면 읽기.** `devices`, `doctor`, `snapshot`/`tree`, `read [-i]`(기본 Markdown 출력), `tap`, `type`, `swipe`, `scroll`, `press`, `open`, `screenshot`.
 - **브라우저 및 WebView 검사.** `phone browser`(`phone cdp` 별칭 유지), 원시 JSON-RPC 호출용 `phone browser call`, iOS 27+ Safari 및 WebView용 로컬 루프백 WebKit Inspector WebSocket 브리지(`phone browser ws`의 `--protocol <webkit|cdp>`, `--cdp-compat`).
-- **앱 맵, 로컬 탐색, Live View.** `phone map <show|route|validate|sanitize|record>`, LLM API 키 없는 로컬 BFS 탐색 `phone walk`, 로컬 루프백 브라우저 Live View `phone live`.
+- **앱 맵, 로컬 탐색, Live View.** `phone map <show|route|validate|sanitize|record>`, LLM API 키 없이 로컬 BFS로 탐색해 호스팅 Lusor Cloud 워크스페이스 맵이 아닌 별도의 로컬 `app-map.json` 파일을 생성하는 `phone walk`, 로컬 루프백 브라우저 Live View `phone live`.
 - **세션 녹화 및 오프라인 분석.** `phone record`(타임스탬프 `steps.json`, PNG 키프레임, 선택적 `recording.mp4`, `audio.wav`, `--sanitize`, `replay.sh`) 및 `phone watch`(순수 Rust 장면 변화 및 정지/주기 루프 탐지, 선택적 로컬 `tesseract` OCR, 선택적 로컬 Whisper 음성 인식, 선택적 BYOK 비전 OCR).
 
 ## 지원 플랫폼
@@ -186,7 +186,7 @@ ChatGPT, Perplexity, Claude Remote Connectors, 또는 Codex에서는 원격 MCP 
 | `screenshot` | `phone screenshot [path] [--base64]` | 지정한 `path` 또는 기본 경로에 PNG 스크린샷을 저장하거나, `--base64`로 base64 인코딩된 PNG 데이터를 출력합니다. |
 | `browser` (`cdp`) | `phone browser <tabs\|ws\|url [new-url]\|eval <expr>\|call <method> [params-json]> [--port <n>] [--tab <id-or-index>] [--protocol <webkit\|cdp>] [--cdp-compat]` | Android Chrome/WebView CDP 및 iOS 27+ WebKit Inspector 브리지를 통해 브라우저 탭을 나열하거나, WebSocket 엔드포인트를 출력/제공하거나, JavaScript를 실행하거나, URL을 읽고 이동하거나, 원시 JSON-RPC 메서드를 호출합니다. `--protocol`과 `--cdp-compat`은 `ws`에만 적용됩니다(`--protocol webkit`과 `--cdp-compat` 동시 사용 불가). `--cloud` 모드에서는 Cloud Android용 `ws`(`--device <id>` 필수)만 지원합니다(`tabs`, `eval`, `url`, `call`은 로컬 전용). |
 | `map` | `phone map <show\|route\|validate\|sanitize\|record> ...` | 표준 `app-map.json` 파일을 렌더링(`compact`, `markdown`, `json`, `mermaid`), 경로 탐색(`--to`, `--app`, `--from-title`, `--max-depth`), 검증(`--strict`), PII 및 원시 좌표 엣지 정제(`--out`, `--in-place`, `--drop-points`), 또는 기록(`--out`, `--steps`, `--interval-ms`, `--sanitize`, 로컬 전용)합니다. |
-| `walk` | `phone walk [--app <app>] [--max-steps <n>] [--max-depth <n>] [--out <path>] [--checkpoint <path>] [--resume <path>] [--sanitize] [--dry-run]` | LLM API 키 없이 안전 거부 목록과 원자적 `0600` 체크포인트로 로컬 앱을 BFS 탐색합니다. 로컬 전용. |
+| `walk` | `phone walk [--app <app>] [--max-steps <n>] [--max-depth <n>] [--out <path>] [--checkpoint <path>] [--resume <path>] [--sanitize] [--dry-run]` | LLM API 키 없이 안전 거부 목록과 원자적 `0600` 체크포인트로 로컬 앱을 BFS 탐색해 별도의 로컬 `app-map.json` 파일을 생성합니다(호스팅 [Crawl](/ko/core/crawl)이 채우는 워크스페이스 맵은 업데이트하지 않음). 로컬 전용. |
 | `live` | `phone live [--port <0..65535>] [--interval-ms <100..10000>] [--read-only] [--open]` | 요소 오버레이, CSRF 보호 제어, 복사 가능한 `phone` 명령을 갖춘 로컬 `127.0.0.1` 브라우저 Live View를 제공합니다. 로컬 전용. |
 | `record` | `phone record [--out <dir>] [--max-steps <1..500>] [--interval-ms <200..10000>] [--duration-s <1..600>] [--video] [--audio [--audio-device <name>]] [--sanitize] [--script]` | 타임스탬프 `steps.json`(`0600`)과 PNG 키프레임을 비공개 `0700` 디렉터리에 기록하며, 선택적 `recording.mp4`, `audio.wav`, PII 마스킹, `replay.sh`를 지원합니다. 로컬 전용. |
 | `watch` | `phone watch <recording-dir-or-video> [--ocr auto\|tesseract\|byok\|none] [--transcribe auto\|whisper\|none] [--byok-url <url>] [--byok-model <name>] [--max-frames <1..500>] [--fps <0.1..10.0>] [--loop-threshold <2..20>] [--out <path>] [--format compact\|markdown\|json]` | `phone record` 디렉터리나 독립 동영상 파일을 오프라인 순수 Rust로 분석하여 장면 변화와 정지/주기 루프를 탐지하고, 선택적 로컬 `tesseract` OCR, 로컬 Whisper 음성 인식, 또는 선택적 BYOK 비전 OCR을 실행합니다. 로컬 전용, CLI 전용. |
@@ -195,7 +195,7 @@ ChatGPT, Perplexity, Claude Remote Connectors, 또는 Codex에서는 원격 MCP 
 
 ## `--cloud`로 Lusor Cloud 전환하기
 
-무인 실행, 작업 간 초기화, 또는 병렬 휴대폰이 필요하면 [Lusor 앱](https://app.lusor.ai)에서 API 키를 발급하고 시크릿 관리자나 추적되지 않는 `.env` 파일에서 `LUSOR_API_KEY`를 로드한 뒤 `--cloud`를 전달해 Lusor Cloud iPhone과 Cloud Android에서 동일한 제어 명령과 `phone mcp`를 실행합니다:
+무인 실행, 실행 간 초기화, 또는 병렬 휴대폰이 필요하면 [Lusor 앱](https://app.lusor.ai)에서 API 키를 발급하고 시크릿 관리자나 추적되지 않는 `.env` 파일에서 `LUSOR_API_KEY`를 로드한 뒤 `--cloud`를 전달해 Lusor Cloud iPhone과 Cloud Android에서 동일한 제어 명령과 `phone mcp`를 실행합니다:
 
 ```bash
 phone doctor cloud

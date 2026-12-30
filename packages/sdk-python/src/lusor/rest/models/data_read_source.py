@@ -2,6 +2,7 @@ from enum import StrEnum
 
 
 class DataReadSource(StrEnum):
+    AI_SEARCH = "ai_search"
     AMAZON = "amazon"
     APPLE_APP_STORE = "apple_app_store"
     GOOGLE_MAPS = "google_maps"

@@ -1,9 +1,9 @@
 ---
 title: "Python SDK"
-description: "lusor Python 패키지를 설치하고, 인증하고, Lusor Core를 호출하고, lusor.device(id)로 휴대폰을 관리하고, lusor.session(id)로 실행을 추적하고, 오류와 타임아웃을 처리합니다."
+description: "lusor Python 패키지를 설치하고, 인증하고, client.web.*, Interact, Scrape, Map, Crawl, Agent를 호출하고, 휴대폰과 세션을 관리하며 오류를 처리합니다."
 ---
 
-`lusor`는 Lusor API용 Python 클라이언트입니다. [API reference](/ko/api-reference/introduction)의 모든 엔드포인트를 타입이 지정된 요청과 응답으로 다루며, Lusor Core 작업을 시작하고 결과를 기다리는 메서드를 추가로 제공합니다. 필드 이름, 상태, 오류는 [TypeScript SDK](/ko/sdks/typescript)와 동일하며 snake case를 사용합니다.
+`lusor`는 Lusor API용 Python 클라이언트입니다. [API reference](/ko/api-reference/introduction)의 모든 엔드포인트를 타입이 지정된 요청과 응답으로 다루며, `lusor.web.*` 아래에서 동기식 [웹 API](/ko/core/web-api) 조회를 제공하고, 휴대폰 작업(`interact`, `scrape`, `crawl`, `agent`)을 시작하고 결과를 기다리는 메서드를 추가로 제공합니다. 필드 이름, 상태, 오류는 [TypeScript SDK](/ko/sdks/typescript)와 동일하며 snake case를 사용합니다.
 
 ## 설치
 
@@ -37,11 +37,19 @@ lusor = Lusor(api_key=os.environ["LUSOR_API_KEY"])
 
 API 키는 하나의 워크스페이스에 속하므로, `workspace_id`는 나타나는 모든 곳에서 선택 사항입니다. 클라이언트는 각 요청에 키를 전송하며 다른 곳에는 저장하지 않습니다. 클라이언트나 그 핸들의 `repr`, pickle, 복사본 어디에도 키가 포함되지 않고, 어떤 오류에도 키가 담기지 않습니다.
 
-## Lusor Core
+<div id="lusor-core" />
 
-각 [Lusor Core](/ko/core/overview) 호출은 하나의 메서드입니다. `interact`, `scrape`, `crawl`, `agent`는 작업을 시작하고 결과를 기다립니다. `map`은 즉시 응답합니다.
+## 웹 조회 및 휴대폰 호출
+
+`lusor.web.*`는 휴대폰 분을 점유하지 않고 10개 소스에서 동기식 `/v1/web/*` 조회를 실행합니다([웹 API](/ko/core/web-api) 참고). 휴대폰 작업의 경우 각 [핵심 호출](/ko/core/overview)은 하나의 메서드입니다. `interact`, `scrape`, `crawl`, `agent`는 휴대폰에서 작업을 시작하고 결과를 기다리며, `map`은 앱을 열지 않고 이미 알려진 `app://` 주소를 즉시 나열합니다.
 
 <CodeGroup>
+
+```python Web API
+videos = lusor.web.tiktok.search(query="ai agents", limit=5)
+answer = lusor.web.ai_search.google(query="best mobile agent tools")
+print(videos.data, answer.data)
+```
 
 ```python Interact
 task_id, turn = lusor.interact(

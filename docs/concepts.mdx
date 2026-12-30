@@ -1,40 +1,61 @@
 ---
 title: "Core concepts"
-description: "The objects the Lusor API works with, and how they fit together."
+description: "Objects and layers in the Lusor API: phones, proxies, Web API (/v1/web/*), Task, Turn, Run, Session, Agent, Routine, and app maps."
 ---
 
 | Concept | What it is |
 | --- | --- |
-| **Workspace** | Holds your phones, agents, sessions and API keys. Every API key belongs to exactly one workspace. |
+| **Workspace** | Holds your phones, agents, sessions, app maps, phone numbers, Agent Mail addresses, and API keys. Every API key belongs to exactly one workspace. |
 | **API key** | A secret starting with `lusor_` that authenticates every request. See [Authentication](/authentication). |
-| **Phone** | A phone in your workspace. The API calls it a **device** (`/v1/devices`). See [Phones](/phones/overview). |
-| **Lusor Phone** | A cloud phone Lusor runs for you. Agent runs, interact tasks and direct control with an API key on a Lusor Phone use Lusor Phone minutes. |
-| **Your own phone** | A phone you own and connect to your workspace, such as your iPhone or Android phone. It uses no Lusor Phone minutes. |
-| **Lusor Core call** | One of the calls that work phone apps and return their data: Interact, Scrape, Map, Crawl and Agent. See [Choose a Call](/core/overview). |
+| **Phone** | A real iPhone or Android phone in your workspace. The API calls it a **device** (`/v1/devices`). See [Phones](/phones/overview). |
+| **Cloud iPhone & Cloud Android** | Hosted Lusor Cloud Phones with real device fingerprints and persistent logged-in app profiles: isolated Cloud iPhones (iOS 27), subscription Cloud Android phones, and pay-as-you-go Cloud Android phones. See [Personal vs Cloud](/phones/personal-vs-cloud). |
+| **Your own phone** | An iPhone or Android phone you own and connect to your workspace. It uses no Lusor Phone minutes and no Lusor Internet data. |
+| **Lusor Internet (proxies)** | Each Lusor Cloud Phone's built-in residential and mobile network connection. Choose a rotating residential or mobile IP, keep a Persistent IP on eligible Cloud Android plans, or attach your own proxy. See [Lusor Internet](/phones/internet-and-static-ip). |
+| **Phone numbers & Agent Mail** | Workspace phone numbers (for incoming SMS messages) and Agent Mail inboxes shared across your phones and agents. See [Phone numbers and email](/phones/phone-numbers-and-email). |
+| **Web API (`/v1/web/*`)** | Synchronous public lookups across 10 sources (29 endpoints, 1 to 5 credits, 0 phone minutes) exposed under `client.web.*`. Returns structured JSON with `webUrl` and `appUrl` fields for real-phone handoff. See [Web API](/core/web-api). |
+| **Phone actions and reads** | Calls that operate apps on a real phone: [Interact](/interact), [Agent](/core/agent), [Scrape](/core/scrape), and [Crawl](/core/crawl). See [Choose a Call](/core/overview). |
+| **Map (`/v1/map`)** | Synchronous lookup that lists known `app://` addresses from your workspace map and base map without opening the app or holding a phone. See [Map](/core/map). |
+| **Kits & App Skills** | MIT-licensed per-app navigation guides (`skills/`) and runnable `@lusor/sdk` workflows (`kits/`) with schemas and pause gates. See [Kits & App Skills](/core/kits-and-app-skills). |
 | **Address** | An `app://` string that names one screen of an app, such as `app://settings/general/about`. See [Addresses](/core/scrape/addresses). |
-| **Task** | One run of a Lusor Core call on a phone. Its id is also the id of its session. Map is the exception. It answers at once and starts no task. |
-| **Agent** | A persistent assistant with a name, a model, a history, and at most one phone. See [Create an agent](/agents/create-an-agent). |
-| **Turn** | One task you send to an agent. Each turn creates a **session**. See [Send a turn](/agents/send-a-turn). |
-| **Session** | The record of work on a phone: its status, its step-by-step events, its recording, and its output. You can also start a session on a phone without an agent. See [Follow a session](/agents/follow-a-session). |
-| **Follow-up message** | A new message sent into a session started without an agent, on the same conversation. See [Follow-up messages](/agents/follow-up-messages). |
-| **Credits** | What model usage costs. Every session uses credits, on any phone. See [Credits and minutes](/billing/credits-and-minutes). |
-| **Lusor Phone minutes** | Your plan's monthly allowance of time on Lusor Phones, used by agent runs, interact tasks and direct control with an API key. |
+| **Task** | What you ask for, such as finding a saved route. On the task-start APIs (`Interact`, `Agent`, `Scrape`, `Crawl`), the API also refers to an individual execution as a task, and its returned id is also the session id. |
+| **Turn** | One message or step in a conversation. `Interact` can take several turns in the same session, and each turn sent to a saved agent creates a **session**. See [Send a turn](/agents/send-a-turn). |
+| **Run** | One execution attempt. A retry from scratch is another run. |
+| **Session** | The record of work with its status, step-by-step events, output, and replay. For the task-start APIs, the returned id is also the session id. See [Follow a session](/agents/follow-a-session). |
+| **Agent** | A saved assistant with a name, a model, a history, and at most one phone. Different from asking the one-off `POST /v1/agent` endpoint to do a single task. See [Create an agent](/agents/create-an-agent). |
+| **Routine** | A saved schedule for a saved agent. Each scheduled execution is a **run**. |
+| **Follow-up message** | A new message sent into a session started without a saved agent, on the same conversation. See [Follow-up messages](/agents/follow-up-messages). |
+| **Credits** | What model usage, `/v1/web/*` lookups, `/v1/map` reads, and pay-as-you-go Cloud Android runtime consume. See [Credits and minutes](/billing/credits-and-minutes). |
+| **Lusor Phone minutes** | Your plan's monthly allowance of time on subscription Lusor Cloud Phones, used by agent runs, Interact tasks, and direct control with an API key. |
+
+## What does not start a task
+
+- **Web API (`/v1/web/*`) and Map (`/v1/map`)** return results directly in one response with 0 phone minutes held. Map reads an existing screen index and never opens the app.
+- **No public Jobs API.** Lusor has no public `Jobs` resource; treat "job" as informal wording rather than another API object. Use **Task**, **Turn**, **Run**, **Session**, **Agent**, and **Routine**.
+
+## How the app map grows
+
+A hosted screen [Crawl](/core/crawl) returns the pages it reads and records the screens and named steps it finds into your workspace map. [Scrape](/core/scrape), [Interact](/interact), and [Agent](/core/agent) runs also contribute routes they traverse.
+
+For example, Crawl can discover `Display -> Screen timeout` in Settings. [Map](/core/map) can then list that `app://` address without opening Settings, and [Scrape](/core/scrape) can read it again directly.
+
+Local crawls (`npx lusor-ai crawl`) and video feed crawls (`formats: ["video"]`) do not update the hosted workspace map. In `phone-cli`, the separate [`phone walk`](/core/phone-cli) command builds a local `app-map.json` file on your machine instead.
 
 ## How they fit together
 
-1. A **workspace** holds your **phones**, your **agents** and the **tasks** and **sessions** they run.
-2. To get data out of an app, send a **Lusor Core call**. Interact, Scrape, Crawl and Agent each start a **task** on a phone and return its id. You read the task until it ends. Map answers at once.
-3. To keep an assistant with its own history, create an **agent**, attach a phone, and send it a **turn**. The turn creates a **session**. The agent works on the phone, and the session records every step.
-4. You follow the session until it ends, answer the agent if it asks a question, and read its output. Its next turn keeps the context of its earlier turns.
+1. A **workspace** holds your **phones** (Cloud iPhones, Cloud Android phones, and paired personal phones), **Lusor Internet** proxy routes, **phone numbers and Agent Mail**, saved **agents** and **routines**, and the **tasks**, **runs**, and **sessions** they execute.
+2. For public discovery across 10 supported sources (including AI Search), call the **Web API** (`POST /v1/web/*`, `client.web.*`) synchronously with 0 phone minutes held, then pass `appUrl` or `webUrl` to a real phone when a workflow needs a signed-in app or write action.
+3. To drive or read an app on a real phone, send **Interact**, **Agent**, **Scrape**, or **Crawl**. Each starts a **task** on a phone and returns an id that is also its **session** id. **Map** reads known `app://` addresses immediately with no phone held.
+4. To keep a reusable assistant with its own history, create a saved **agent**, attach a phone, and send it a **turn** (or attach a **routine** to run it on a schedule). Each turn or scheduled execution creates a **run** and **session** recording every step.
+5. Follow the session until it ends, answer the agent if it asks a question, and read its output or replay.
 
-You can also skip both: start a one-off session on a phone, or [control the phone directly](/interact/direct) with taps, swipes and typing.
+You can also run repeatable **Kits**, start a one-off session on a phone, drive phones locally with [`phone-cli`](/core/phone-cli), or [control a phone directly](/interact/direct) with taps, swipes, and typing.
 
 ## Identifiers
 
 | Id | Where you get it | Where you use it |
 | --- | --- | --- |
-| Device id | `id` in `GET /v1/devices` | Attaching a phone to an agent, direct turns, one-off sessions |
-| Agent id | `data.id` of `POST /v1/agents` or `GET /v1/agents` | `/v1/agents/{id}/…` |
-| Task id | `id` of `POST /v1/interact`, `/v1/scrape`, `/v1/crawl` or `/v1/agent` | Reading the task, `POST /v1/interact/{id}`, and `/v1/sessions/{id}/…` |
-| Session id | `sessionId` of a turn, `id` of a one-off session | `/v1/sessions/{id}/…` |
-| Workspace id | `workspaceId` of any agent | Endpoints with `{workspaceId}` in the path |
+| Device id | `id` in `GET /v1/devices` | Attaching a phone to an agent, direct turns, one-off sessions, Lusor Internet settings |
+| Agent id | `data.id` of `POST /v1/agents` or `GET /v1/agents` | `/v1/agents/{id}/...` |
+| Task id | `id` of `POST /v1/interact`, `/v1/scrape`, `/v1/crawl`, or `/v1/agent` | Reading the task, `POST /v1/interact/{id}`, and `/v1/sessions/{id}/...` |
+| Session id | `sessionId` of a turn, `id` of a one-off session or task | `/v1/sessions/{id}/...` |
+| Workspace id | `workspaceId` of any agent or `/v1/me` | Endpoints with `{workspaceId}` in the path |

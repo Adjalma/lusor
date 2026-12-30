@@ -4,6 +4,29 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.28 (2026-12-30)
+
+### Breaking Changes
+
+- **Hosted Web API namespace rename and `@lusor/sdk` `3.0.0` (`packages/sdk`, `packages/sdk-python`, `docs/`).** Moved all 29 hosted lookup operations from `/v1/data/*` and `client.data.*` to `/v1/web/*` and `client.web.*` across OpenAPI, `@lusor/sdk` `3.0.0`, the Python `lusor` SDK, and English and Korean docs, with 62 redirects preserving `/core/data-api` and `/api-reference/data/*`.
+
+### Added
+
+- **AI Search lookup endpoints (`packages/sdk`, `packages/sdk-python`, `docs/`).** Added six hosted AI search endpoints under `/v1/web/ai-search/*` and `client.web.aiSearch` (`chatgpt`, `claude`, `perplexity`, `gemini`, `google`, `bingCopilot`) that return structured answer text, citations, and model metadata.
+- **Four MIT runnable mobile automation Kits (`kits/`).** Added `kits/ai-search-visibility`, `kits/ebay-cross-border-listings`, `kits/instagram-trial-reels`, and `kits/whatsapp-business-crm` with English and Korean `SKILL.md`, typed `@lusor/sdk` `run.ts`, `output.schema.json`, and real-Android `sample-output.json`. The catalog now includes 10 Kits.
+- **Chinese and Japanese shorthand number verification (`packages/local`, `apps/agent-service`).** Extended `ShownNumbers` (`packages/local/src/shown-numbers.ts`) to recognize `万` and `億` shorthand units with exact decimal scaling in verified JSON scrapes. [#188](https://github.com/lusor-ai/lusor/pull/188) by [@jzx-bit](https://github.com/jzx-bit).
+
+### Changed
+
+- **Task-based 9-section API Reference and refreshed guides (`docs/`).** Reorganized English and Korean API Reference navigation (`docs/docs.json`) into 9 task-based sections across all 195 operations, added `core/web-api.mdx` (English and Korean), clarified Crawl, Map, and local `phone walk` boundaries, refreshed `compare-mobile-mcp.mdx`, added contextual Lusor Earn waitlist links in `phones/personal-vs-cloud.mdx`, and regenerated `docs/llms.txt`.
+- **Lusor Earn visibility (`README.md`).** Surfaced the Lusor Earn pilot waitlist near the top of `README.md`.
+
+### Fixed
+
+- **iOS WebDriverAgent HTTP status diagnostics in `lusor doctor` (`packages/cli`).** Distinguished non-2xx HTTP status responses from network connection failures when checking local iOS WebDriverAgent endpoints (`packages/cli/src/doctor.ts`). [#187](https://github.com/lusor-ai/lusor/pull/187) by [@jzx-bit](https://github.com/jzx-bit).
+- **Cold-launch iOS scrape scroll handling (`apps/agent-service`).** Skipped the unnecessary warm move-up scroll when iOS WebDriverAgent reports `app_not_running` on a `freshLaunch: true` scrape (`apps/agent-service/src/scrape.ts`). [#189](https://github.com/lusor-ai/lusor/pull/189) by [@jzx-bit](https://github.com/jzx-bit).
+- **Android system-bar continuity check in Rust drivers (`crates/lusor-drivers`).** Changed `el.checked.is_none()` to `el.checked != Some(true)` in `crates/lusor-drivers/src/interact.rs` so unlabeled Android status and navigation bar views reporting `checked="false"` are recognized as transient system chrome and do not stale active snapshot refs. [#196](https://github.com/lusor-ai/lusor/pull/196) by [@rohitsux](https://github.com/rohitsux).
+
 ## 0.7.27 (2026-12-29)
 
 ### Added

@@ -1,9 +1,9 @@
 ---
 title: "Introduction"
-description: "Run AI agents and phone.* scripts on real iOS and Android phones, and connect Playwright to Chrome on Android over CDP."
+description: "Stealth mobile infrastructure for AI agents on real iOS and Android phones, with proxies, phone numbers, Agent Mail, and /v1/web/*."
 ---
 
-Lusor gives AI agents real phones. The phones in your workspace are your own phones, such as your iPhone or Android phone, and Lusor Phones, the cloud phones Lusor runs for you.
+Lusor is stealth mobile infrastructure for AI agents. Run agents, `phone.*` scripts, and deterministic workflows on real iOS and Android phones with real device fingerprints, zero VM tells, persistent logged-in phone profiles, and built-in residential and mobile proxies (Lusor Internet). Start with synchronous public discovery on `/v1/web/*`, then hand off to a paired personal phone or a hosted Cloud iPhone or Cloud Android phone whenever a task needs a signed-in app or a write action.
 
 ```mermaid
 flowchart LR
@@ -16,56 +16,50 @@ flowchart LR
 
   lusor["Lusor"]
 
-  subgraph phones ["Runs on a real phone"]
+  subgraph infra ["Real phones + Web API"]
+    web["Web API\nPOST /v1/web/*"]
     own["Your own iPhone or Android"]
-    cloud["Lusor Cloud Phone"]
+    cloud["Cloud iPhone & Cloud Android\nResidential/mobile IP, SMS, Mail"]
   end
 
-  output["Structured output\nMarkdown, JSON\nScreenshots, recordings"]
+  output["Structured output\nJSON, Markdown\nScreenshots, recordings"]
 
   sdk --> lusor
   rest --> lusor
   cli --> lusor
   mcp --> lusor
+  lusor --> web
   lusor --> own
   lusor --> cloud
+  web --> output
   own --> output
   cloud --> output
 ```
 
-Start with the phones in your workspace, local terminal control with `phone-cli`, interactive turns, or an AI agent:
+Explore the six core building blocks of the Lusor stack:
 
 <CardGroup cols={2}>
-  <Card title="Cloud & personal phones" icon="mobile" href="/phones/overview">
-    Connect your own iPhone or Android phone, or add hosted Lusor Cloud Phones with dedicated IPs, GPS, SMS, and Chrome over CDP.
+  <Card title="Cloud iPhone & Android" icon="mobile" href="/phones/personal-vs-cloud">
+    Provision isolated Cloud iPhones (iOS 27) and Cloud Android phones, or pair your own iPhone or Android phone for free.
   </Card>
-  <Card title="phone-cli & Local" icon="terminal" href="/core/phone-cli">
-    Drive real iOS 27+ iPhones, Android phones, and optional --cloud phones from your terminal or stdio MCP with no LLM key.
+  <Card title="Residential & mobile proxies" icon="globe" href="/phones/internet-and-static-ip">
+    Choose a rotating residential or mobile IP, keep a Persistent IP on eligible Cloud Android plans, or attach your own proxy.
   </Card>
-  <Card title="Interact" icon="arrow-pointer" href="/interact">
-    Open a screen and run steps as phone.* code, plain-language prompts, or direct phone actions.
+  <Card title="Phone numbers & Agent Mail" icon="envelope" href="/phones/phone-numbers-and-email">
+    Read workspace phone numbers, incoming SMS messages, and Agent Mail inboxes across your phones and agents.
   </Card>
-  <Card title="Agent & sessions" icon="robot" href="/core/agent">
-    Describe a task in plain words, or create persistent agents with turn history and recordings.
+  <Card title="Web API (/v1/web/*)" icon="globe" href="/core/web-api">
+    Run 29 synchronous lookups across 10 sources (including AI Search) at 1 to 5 credits and 0 phone minutes, with handoff to real phones.
+  </Card>
+  <Card title="Interact & Agents" icon="arrow-pointer" href="/interact">
+    Run phone.* code, plain-language prompts, direct phone actions, or autonomous multi-step agents with full session replays.
+  </Card>
+  <Card title="phone-cli & Kits" icon="terminal" href="/core/phone-cli">
+    Drive local iOS 27+ iPhones, Android phones, and --cloud phones with zero LLM key, or install MIT Kits and App Skills.
   </Card>
 </CardGroup>
 
-Need structured data from mobile apps without a public API? App Data endpoints read screens as Markdown, page-checked JSON, and screenshots:
-
-<CardGroup cols={2}>
-  <Card title="Scrape" icon="file-lines" href="/core/scrape">
-    Read one screen you have an `app://` address for.
-  </Card>
-  <Card title="Map" icon="sitemap" href="/core/map">
-    List the addresses Lusor already knows in an app.
-  </Card>
-  <Card title="Crawl" icon="layer-group" href="/core/crawl">
-    Read many pages of an app in one call.
-  </Card>
-  <Card title="Choose a call" icon="signs-post" href="/core/overview">
-    Compare Interact, Agent, Scrape, Map, and Crawl for your task.
-  </Card>
-</CardGroup>
+Need help picking the right endpoint? Compare `/v1/web/*`, [Interact](/interact), [Agent](/core/agent), [Kits & App Skills](/core/kits-and-app-skills), and direct screen reading ([Scrape](/core/scrape), [Map](/core/map), and [Crawl](/core/crawl)) in [Choose a Call](/core/overview).
 
 ## Control phones from your terminal with `phone-cli`
 
@@ -83,7 +77,7 @@ phone snapshot
 
 ## Playwright on Android Chrome
 
-Under **Phones**, connect Playwright or Puppeteer to Chrome on a real Android phone over CDP. See [Playwright on Android Chrome](/playwright) and [Chrome over CDP](/phones/browser-cdp).
+Under **Cloud & Personal Phones**, connect Playwright or Puppeteer to Chrome on a real Android phone over CDP. See [Playwright on Android Chrome](/playwright) and [Chrome over CDP](/phones/browser-cdp).
 
 ## Your first request
 
@@ -134,19 +128,48 @@ The response lists each phone with its `id` and whether it is `connected`. The [
 npm install @lusor/sdk
 ```
 
-Each task endpoint is one method. `interact`, `agent`, `scrape`, and `crawl` start a task and wait for its result, and `map` answers at once. `lusor.device(id)` is a handle on one phone, and `lusor.session(id)` is a handle on one run.
+`lusor.web.*` runs synchronous `/v1/web/*` lookups with 0 phone minutes held. `interact`, `agent`, `scrape`, and `crawl` start a task on a phone and wait for its result, and `map` answers at once. `lusor.device(id)` is a handle on one phone, and `lusor.session(id)` is a handle on one run.
 
 <CodeGroup>
 
-```ts Agent
+```ts Web API
 import { LusorClient } from "@lusor/sdk";
 
 const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
 
+const apps = await lusor.web.appStore.search({ query: "podcast", limit: 5 });
+console.log(apps.creditsUsed, apps.data.apps[0]?.appUrl);
+```
+
+```ts Interact
+const turn = await lusor.interact("app://settings", {
+  code: 'await phone.tap({ text: "General" });',
+  formats: ["markdown"],
+});
+const next = await lusor.interact(turn.id, { prompt: "Open About and read the model name." });
+console.log(next.output);
+```
+
+```ts Agent
 const task = await lusor.agent({
   prompt: "Open Settings and tell me which software version this phone runs.",
 });
 console.log(task.data, task.recordingUrl);
+```
+
+```ts Phone
+const turn = await lusor.interact({
+  device: deviceId,
+  direct: [{ type: "home" }, { type: "screenshot" }],
+});
+const { apps } = await lusor.device(deviceId).listApps();
+```
+
+```ts Session
+const { id } = await lusor.startAgent({ prompt: "Open Settings and tap About" });
+const run = lusor.session(id);
+const { status } = await run.status();
+console.log(status);
 ```
 
 ```ts Scrape
@@ -164,30 +187,6 @@ console.log(map.links);
 ```ts Crawl
 const general = await lusor.crawl("app://settings/general", { limit: 30, maxDiscoveryDepth: 1 });
 for (const page of general.data) console.log(page.metadata.url, page.markdown);
-```
-
-```ts Interact
-const turn = await lusor.interact("app://settings", {
-  code: 'await phone.tap({ text: "General" });',
-  formats: ["markdown"],
-});
-const next = await lusor.interact(turn.id, { prompt: "Open About and read the model name." });
-console.log(next.output);
-```
-
-```ts Phone
-const turn = await lusor.interact({
-  device: deviceId,
-  direct: [{ type: "home" }, { type: "screenshot" }],
-});
-const { apps } = await lusor.device(deviceId).listApps();
-```
-
-```ts Session
-const { id } = await lusor.startAgent({ prompt: "Open Settings and tap About" });
-const run = lusor.session(id);
-const { status } = await run.status();
-console.log(status);
 ```
 
 </CodeGroup>
@@ -210,11 +209,11 @@ Run Lusor locally on your own Android phone or iPhone with no signup, install MI
   <Card title="phone-cli" icon="terminal" href="/core/phone-cli">
     Flat zero-LLM-key CLI and stdio MCP for real iOS 27+ iPhones, Android phones, and optional --cloud phones via npm install -g phone-cli.
   </Card>
-  <Card title="Local CLI" icon="terminal" href="/core/local-cli">
-    Drive local Android phones and iPhones with npx lusor-ai, or add --cloud for Lusor Cloud.
-  </Card>
   <Card title="Kits & App Skills" icon="box-open" href="/core/kits-and-app-skills">
     Install App Skills with npx skills add lusor-ai/lusor and run the five MIT Kits.
+  </Card>
+  <Card title="Local CLI" icon="terminal" href="/core/local-cli">
+    Drive local Android phones and iPhones with npx lusor-ai, or add --cloud for Lusor Cloud.
   </Card>
   <Card title="Built on Pi" icon="microchip" href="/core/built-on-pi">
     How Pi extensions, codemode, InteractEngine, and generational snapshot refs work.
@@ -226,7 +225,7 @@ Run Lusor locally on your own Android phone or iPhone with no signup, install MI
     Runtime guards, Vault secret isolation, maxCredits spend caps, and awaiting_human gates.
   </Card>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Add Lusor's remote MCP server to 20 AI apps, coding agents, and frameworks.
+    Add Lusor's remote MCP server to AI apps, coding agents, and frameworks.
   </Card>
 </CardGroup>
 
@@ -236,11 +235,11 @@ Run Lusor locally on your own Android phone or iPhone with no signup, install MI
   <Card title="Get started" icon="rocket" href="/quickstart">
     Create an API key, send your first task, and learn the core concepts.
   </Card>
-  <Card title="Phones" icon="mobile" href="/phones/overview">
-    Manage your own phones and Lusor Cloud Phones, live view, proxies, SMS, and Chrome over CDP.
+  <Card title="Cloud & Personal Phones" icon="mobile" href="/phones/overview">
+    Manage Cloud iPhones, Cloud Android phones, personal phones, residential and mobile proxies, SMS, Agent Mail, and Chrome over CDP.
   </Card>
-  <Card title="phone-cli & Local" icon="terminal" href="/core/phone-cli">
-    Control real phones from your terminal, run local CLI commands, and install App Skills.
+  <Card title="phone-cli, Kits & Local" icon="terminal" href="/core/phone-cli">
+    Control real phones from your terminal, run local CLI commands, and install MIT Kits and App Skills.
   </Card>
   <Card title="Interact" icon="arrow-pointer" href="/interact">
     Run prompt, phone.* code, and direct phone action turns on any connected phone.
@@ -248,8 +247,8 @@ Run Lusor locally on your own Android phone or iPhone with no signup, install MI
   <Card title="Agents & sessions" icon="robot" href="/agents/create-an-agent">
     Run one-shot agent tasks, create persistent agents, follow sessions, and handle webhooks.
   </Card>
-  <Card title="App Data" icon="table-list" href="/core/overview">
-    Scrape, map, and crawl mobile apps into Markdown, page-checked JSON, and screenshots.
+  <Card title="Web API & Screen Reading" icon="globe" href="/core/web-api">
+    Call 29 synchronous /v1/web/* lookups or read app screens directly with Scrape, Map, and Crawl.
   </Card>
   <Card title="Billing and limits" icon="credit-card" href="/billing/credits-and-minutes">
     Credits, Lusor Phone minutes, and rate limits.

@@ -75,13 +75,14 @@ tags:
   - name: Crawl
     description: |
       Read many pages of an app in one call: start at an address, open the
-      rows that lead to other pages, and return each page.
-  - name: Data
+      rows that lead to other pages, return each page, and record discovered
+      screens and named steps into the workspace map.
+  - name: Web
     description: |
-      Synchronous hosted lookups across public app store, local maps, video,
-      social, and ecommerce sources. Each call answers without holding a
-      phone and returns `appUrl` and `webUrl` fields for follow-up phone
-      actions.
+      Synchronous hosted web lookups across public app store, local maps,
+      video, social, ecommerce, and AI search sources. Each call answers
+      without holding a phone and returns `appUrl` and `webUrl` fields for
+      follow-up phone actions.
   - name: Agents
     description: Persistent agents, the phone each one uses, and their turns (runs).
   - name: Secrets
@@ -5128,6 +5129,8 @@ paths:
         every input route refuses it.
 
         Refused with `403 live_view_ended` once the task has finished.
+      tags:
+        - LiveView
       security:
         - LiveViewToken: []
       responses:
@@ -5585,8 +5588,9 @@ paths:
       description: |
         Lists the screens of an app that are already known, as `app://`
         addresses `scrape` can follow. It answers at once: it reads what this
-        workspace's runs recorded (every scrape and agent run records the
-        screens it passes through) plus the base map Lusor ships, and it never
+        workspace's runs recorded (every hosted crawl, scrape, interact, and
+        agent run records the screens it passes through) plus the base map
+        Lusor ships, and it never
         opens the app or walks a phone.
 
         A recorded map is per platform, because the names on screen are:
@@ -5683,7 +5687,8 @@ paths:
         its first screen has a tab bar, the crawl also opens each tab
         and reads its page, before the start page's rows, then the
         pages each tab's rows open. Each page is stored as soon as it is
-        read. The task is a
+        read. A hosted screen crawl also records discovered screens and
+        named steps into the workspace map (`POST /v1/map`). The task is a
         session: the id is the session id, so `GET /v1/crawl/{id}` answers
         its status and pages.
 
@@ -5884,9 +5889,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /v1/data/app-store/search:
+  /v1/web/app-store/search:
     post:
-      operationId: dataAppStoreSearch
+      operationId: webAppStoreSearch
       summary: Search Apple App Store apps
       description: |
         Searches public Apple App Store software listings by keyword and
@@ -5897,7 +5902,7 @@ paths:
         may have committed; retry with the same `Idempotency-Key` to replay
         any committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -5931,9 +5936,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/app-store/app:
+  /v1/web/app-store/app:
     post:
-      operationId: dataAppStoreApp
+      operationId: webAppStoreApp
       summary: Get Apple App Store app details
       description: |
         Fetches full metadata for one Apple App Store app by numeric `appId`
@@ -5945,7 +5950,7 @@ paths:
         `Idempotency-Key` to replay any committed response without
         double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -5979,9 +5984,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/app-store/charts:
+  /v1/web/app-store/charts:
     post:
-      operationId: dataAppStoreCharts
+      operationId: webAppStoreCharts
       summary: Get Apple App Store top charts
       description: |
         Fetches Apple App Store top-free or top-paid app chart rankings for a
@@ -5992,7 +5997,7 @@ paths:
         may have committed; retry with the same `Idempotency-Key` to replay
         any committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6026,9 +6031,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/app-store/reviews:
+  /v1/web/app-store/reviews:
     post:
-      operationId: dataAppStoreReviews
+      operationId: webAppStoreReviews
       summary: Get Apple App Store user reviews
       description: |
         Fetches public customer reviews for one Apple App Store app by `appId`
@@ -6040,7 +6045,7 @@ paths:
         committed; retry with the same `Idempotency-Key` to replay any
         committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6074,9 +6079,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/play-store/search:
+  /v1/web/play-store/search:
     post:
-      operationId: dataPlayStoreSearch
+      operationId: webPlayStoreSearch
       summary: Search Google Play Store apps
       description: |
         Searches public Google Play Store app listings by keyword, country,
@@ -6087,7 +6092,7 @@ paths:
         may have committed; retry with the same `Idempotency-Key` to replay
         any committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6121,9 +6126,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/play-store/app:
+  /v1/web/play-store/app:
     post:
-      operationId: dataPlayStoreApp
+      operationId: webPlayStoreApp
       summary: Get Google Play Store app details
       description: |
         Fetches full public metadata for one Google Play Store app by Android
@@ -6134,7 +6139,7 @@ paths:
         may have committed; retry with the same `Idempotency-Key` to replay
         any committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6168,9 +6173,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/play-store/reviews:
+  /v1/web/play-store/reviews:
     post:
-      operationId: dataPlayStoreReviews
+      operationId: webPlayStoreReviews
       summary: Get Google Play Store user reviews
       description: |
         Fetches public user reviews for one Google Play Store app by
@@ -6182,7 +6187,7 @@ paths:
         committed; retry with the same `Idempotency-Key` to replay any
         committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6216,9 +6221,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/google-maps/search:
+  /v1/web/google-maps/search:
     post:
-      operationId: dataGoogleMapsSearch
+      operationId: webGoogleMapsSearch
       summary: Search Google Maps places
       description: |
         Searches public Google Maps local business and place listings by query
@@ -6230,7 +6235,7 @@ paths:
         `Idempotency-Key` to replay any committed response without
         double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6264,9 +6269,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/google-shopping/search:
+  /v1/web/google-shopping/search:
     post:
-      operationId: dataGoogleShoppingSearch
+      operationId: webGoogleShoppingSearch
       summary: Search Google Shopping products
       description: |
         Searches public Google Shopping product listings (title, price,
@@ -6280,7 +6285,7 @@ paths:
         same `Idempotency-Key` to replay any committed response without
         double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6314,9 +6319,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/youtube/search:
+  /v1/web/youtube/search:
     post:
-      operationId: dataYoutubeSearch
+      operationId: webYoutubeSearch
       summary: Search YouTube videos
       description: |
         Searches public YouTube videos by keyword, country, and language.
@@ -6327,7 +6332,7 @@ paths:
         committed; retry with the same `Idempotency-Key` to replay any
         committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6361,9 +6366,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/youtube/video:
+  /v1/web/youtube/video:
     post:
-      operationId: dataYoutubeVideo
+      operationId: webYoutubeVideo
       summary: Get YouTube video metadata
       description: |
         Fetches public metadata and available caption languages for one
@@ -6375,7 +6380,7 @@ paths:
         `Idempotency-Key` to replay any committed response without
         double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6409,9 +6414,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/youtube/channel:
+  /v1/web/youtube/channel:
     post:
-      operationId: dataYoutubeChannel
+      operationId: webYoutubeChannel
       summary: Get YouTube channel profile
       description: |
         Fetches public profile metadata for a YouTube channel by `@handle`,
@@ -6423,7 +6428,7 @@ paths:
         `Idempotency-Key` to replay any committed response without
         double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6457,9 +6462,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/youtube/comments:
+  /v1/web/youtube/comments:
     post:
-      operationId: dataYoutubeComments
+      operationId: webYoutubeComments
       summary: Get YouTube video comments
       description: |
         Fetches public top-level comments for one YouTube video by video ID or
@@ -6471,7 +6476,7 @@ paths:
         `Idempotency-Key` to replay any committed response without
         double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6505,9 +6510,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/youtube/transcript:
+  /v1/web/youtube/transcript:
     post:
-      operationId: dataYoutubeTranscript
+      operationId: webYoutubeTranscript
       summary: Get YouTube video transcript
       description: |
         Fetches timestamped caption segments and joined transcript text for a
@@ -6519,7 +6524,7 @@ paths:
         `Idempotency-Key` to replay any committed response without
         double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6553,9 +6558,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/tiktok/profile:
+  /v1/web/tiktok/profile:
     post:
-      operationId: dataTiktokProfile
+      operationId: webTiktokProfile
       summary: Get public TikTok profile
       description: |
         Fetches public profile metadata and follower stats for a TikTok
@@ -6567,7 +6572,7 @@ paths:
         `Idempotency-Key` to replay any committed response without
         double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6601,9 +6606,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/tiktok/video:
+  /v1/web/tiktok/video:
     post:
-      operationId: dataTiktokVideo
+      operationId: webTiktokVideo
       summary: Get public TikTok video details
       description: |
         Fetches public metadata, author details, and engagement counts for a
@@ -6615,7 +6620,7 @@ paths:
         retry with the same `Idempotency-Key` to replay any committed response
         without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6649,9 +6654,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/tiktok/search:
+  /v1/web/tiktok/search:
     post:
-      operationId: dataTiktokSearch
+      operationId: webTiktokSearch
       summary: Search public TikTok videos
       description: |
         Searches public TikTok videos by keyword or hashtag through a stealth
@@ -6666,7 +6671,7 @@ paths:
         committed; retry with the same `Idempotency-Key` to replay any committed
         response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6700,9 +6705,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/x/profile:
+  /v1/web/x/profile:
     post:
-      operationId: dataXProfile
+      operationId: webXProfile
       summary: Get public X profile and recent posts
       description: |
         Fetches a public X (formerly Twitter) profile (bio, follower and
@@ -6716,7 +6721,7 @@ paths:
         may have committed; retry with the same `Idempotency-Key` to replay any
         committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6750,9 +6755,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/instagram/profile:
+  /v1/web/instagram/profile:
     post:
-      operationId: dataInstagramProfile
+      operationId: webInstagramProfile
       summary: Get public Instagram profile and recent grid posts
       description: |
         Fetches a public Instagram profile (bio, follower and following counts,
@@ -6766,7 +6771,7 @@ paths:
         have committed; retry with the same `Idempotency-Key` to replay any
         committed response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6800,9 +6805,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/amazon/product:
+  /v1/web/amazon/product:
     post:
-      operationId: dataAmazonProduct
+      operationId: webAmazonProduct
       summary: Get public Amazon product details
       description: |
         Fetches public Amazon product details (title, price, rating,
@@ -6815,7 +6820,7 @@ paths:
         retry with the same `Idempotency-Key` to replay any committed response
         without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6849,9 +6854,9 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/amazon/search:
+  /v1/web/amazon/search:
     post:
-      operationId: dataAmazonSearch
+      operationId: webAmazonSearch
       summary: Search public Amazon products
       description: |
         Searches public Amazon product listings by keyword, country, and page.
@@ -6863,7 +6868,7 @@ paths:
         retry with the same `Idempotency-Key` to replay any committed response
         without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6897,16 +6902,16 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/amazon/stealth-product:
+  /v1/web/amazon/stealth-product:
     post:
-      operationId: dataAmazonStealthProduct
+      operationId: webAmazonStealthProduct
       summary: Get Amazon product details via stealth browser
       description: |
         Fetches public Amazon product details (title, price, rating,
         availability, features, breadcrumbs) by ASIN or product URL through a
         stealth mobile browser session (Cloud iPhone Safari by default with
         automatic Cloud Android overflow, or set `platform` to `ios` or
-        `android`). Use when `POST /v1/data/amazon/product` returns `503
+        `android`). Use when `POST /v1/web/amazon/product` returns `503
         tier2_required` or when mobile browser rendering is required.
         Synchronous (no phone held). Costs 5 credits per answered call.
         Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
@@ -6915,7 +6920,7 @@ paths:
         committed; retry with the same `Idempotency-Key` to replay any committed
         response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6949,15 +6954,15 @@ paths:
           $ref: "#/components/responses/DataReadRateLimited"
         "503":
           $ref: "#/components/responses/DataReadUnavailable"
-  /v1/data/amazon/stealth-search:
+  /v1/web/amazon/stealth-search:
     post:
-      operationId: dataAmazonStealthSearch
+      operationId: webAmazonStealthSearch
       summary: Search Amazon products via stealth browser
       description: |
         Searches public Amazon product listings by keyword, country, and page
         through a stealth mobile browser session (Cloud iPhone Safari by default
         with automatic Cloud Android overflow, or set `platform` to `ios` or
-        `android`). Use when `POST /v1/data/amazon/search` returns `503
+        `android`). Use when `POST /v1/web/amazon/search` returns `503
         tier2_required` or when mobile browser rendering is required.
         Synchronous (no phone held). Costs 5 credits per answered call.
         Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
@@ -6966,7 +6971,7 @@ paths:
         committed; retry with the same `Idempotency-Key` to replay any committed
         response without double-charging.
       tags:
-        - Data
+        - Web
       parameters:
         - $ref: "#/components/parameters/DataReadIdempotencyKey"
       requestBody:
@@ -6982,6 +6987,294 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DataAmazonSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/web/ai-search/google:
+    post:
+      operationId: webAiSearchGoogle
+      summary: Query Google AI Mode or Mobile AI Overviews
+      description: |
+        Queries Google AI Mode (`mode: "ai_mode"`, default) or Google Mobile AI
+        Overviews (`mode: "ai_overview"`) through a stealth mobile browser
+        session and returns the structured answer text, cited sources, and
+        mentioned brands. Set `fresh: true` to bypass the 5-minute response
+        cache for live multi-IP monitoring. Synchronous (no phone held). Costs 3
+        credits per answered call. Definitive refusals and upstream failures
+        (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0 credits. On
+        `500 db_error` or a dropped connection, retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Web
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAiSearchGoogleInput"
+      responses:
+        "200":
+          description: Google AI answer and citations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAiSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/web/ai-search/bing-copilot:
+    post:
+      operationId: webAiSearchBingCopilot
+      summary: Query Bing Copilot Search
+      description: |
+        Queries Bing Copilot Search through a stealth mobile browser session
+        and returns the structured answer text, cited URLs, and mentioned
+        brands. Set `fresh: true` to bypass the 5-minute response cache.
+        Synchronous (no phone held). Costs 3 credits per answered call.
+        Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
+        `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a dropped
+        connection, retry with the same `Idempotency-Key` to replay any
+        committed response without double-charging.
+      tags:
+        - Web
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAiSearchBingCopilotInput"
+      responses:
+        "200":
+          description: Bing Copilot Search answer and citations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAiSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/web/ai-search/chatgpt:
+    post:
+      operationId: webAiSearchChatgpt
+      summary: Query ChatGPT web search
+      description: |
+        Queries ChatGPT web search through a stealth mobile browser session and
+        returns the structured answer text, cited URLs (normalized without
+        `utm_source=chatgpt.com`), and mentioned brands. Set `fresh: true` to
+        bypass the 5-minute response cache. Synchronous (no phone held). Costs
+        3 credits per answered call. Definitive refusals and upstream failures
+        (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0 credits. On
+        `500 db_error` or a dropped connection, retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Web
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAiSearchQueryInput"
+      responses:
+        "200":
+          description: ChatGPT web search answer and citations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAiSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/web/ai-search/perplexity:
+    post:
+      operationId: webAiSearchPerplexity
+      summary: Query Perplexity AI search
+      description: |
+        Queries Perplexity through a stealth mobile browser session and returns
+        the structured answer text, cited URLs, and mentioned brands. Returns
+        `503 tier2_required` (`details.reason = "login_required"`) at 0 credits
+        when Perplexity gates anonymous requests behind sign-in and no
+        signed-in profile seat is attached. Set `fresh: true` to bypass the
+        5-minute response cache. Synchronous (no phone held). Costs 3 credits
+        per answered call.
+      tags:
+        - Web
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAiSearchQueryInput"
+      responses:
+        "200":
+          description: Perplexity AI answer and citations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAiSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/web/ai-search/claude:
+    post:
+      operationId: webAiSearchClaude
+      summary: Query Claude AI search
+      description: |
+        Queries Claude through a dedicated zero-history signed-in mobile
+        browser profile and returns the structured answer text, cited URLs, and
+        mentioned brands. When no signed-in profile seat is attached or the
+        session redirects to sign-in, fails closed immediately with `503
+        tier2_required` (`details.reason = "login_required"`) at 0 credits. Set
+        `fresh: true` to bypass the 5-minute response cache. Synchronous (no
+        phone held). Costs 3 credits per answered call.
+      tags:
+        - Web
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAiSearchQueryInput"
+      responses:
+        "200":
+          description: Claude AI answer and citations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAiSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/web/ai-search/gemini:
+    post:
+      operationId: webAiSearchGemini
+      summary: Query Gemini AI search
+      description: |
+        Queries Gemini through a dedicated zero-history signed-in mobile
+        browser profile and returns the structured answer text, cited URLs, and
+        mentioned brands. When no signed-in profile seat is attached or the
+        session redirects to sign-in, fails closed immediately with `503
+        tier2_required` (`details.reason = "login_required"`) at 0 credits. Set
+        `fresh: true` to bypass the 5-minute response cache. Synchronous (no
+        phone held). Costs 3 credits per answered call.
+      tags:
+        - Web
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAiSearchQueryInput"
+      responses:
+        "200":
+          description: Gemini AI answer and citations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAiSearchResponse"
         "400":
           $ref: "#/components/responses/DataReadBadRequest"
         "401":
@@ -12430,6 +12723,7 @@ components:
         - x
         - instagram
         - amazon
+        - ai_search
     DataReadTier:
       type: string
       enum:
@@ -14395,6 +14689,216 @@ components:
           description: Maximum number of matching products to return.
         platform:
           $ref: "#/components/schemas/DataReadPlatformPreference"
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    AiSearchEngine:
+      type: string
+      enum:
+        - google
+        - bing_copilot
+        - chatgpt
+        - perplexity
+        - claude
+        - gemini
+    AiSearchCitation:
+      type: object
+      required:
+        - title
+        - url
+        - domain
+        - snippet
+      properties:
+        title:
+          type: string
+          nullable: true
+        url:
+          type: string
+          format: uri
+        domain:
+          type: string
+        snippet:
+          type: string
+          nullable: true
+    AiSearchData:
+      type: object
+      required:
+        - query
+        - engine
+        - answerText
+        - citations
+        - mentionedBrands
+        - webUrl
+        - appUrl
+      properties:
+        query:
+          type: string
+        engine:
+          $ref: "#/components/schemas/AiSearchEngine"
+        mode:
+          type: string
+          enum:
+            - ai_mode
+            - ai_overview
+          description: Present on Google AI Search responses (`ai_mode` or `ai_overview`).
+        country:
+          type: string
+        lang:
+          type: string
+        answerText:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiSearchCitation"
+        mentionedBrands:
+          type: array
+          items:
+            type: string
+        webUrl:
+          type: string
+          format: uri
+        appUrl:
+          type: string
+          format: uri
+    DataAiSearchResponse:
+      type: object
+      required:
+        - data
+        - cached
+        - tier
+        - source
+        - fetchedAt
+        - creditsUsed
+      properties:
+        data:
+          $ref: "#/components/schemas/AiSearchData"
+        cached:
+          type: boolean
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        platform:
+          $ref: "#/components/schemas/DataReadBrowserPlatform"
+        warnings:
+          type: array
+          items:
+            type: string
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataAiSearchGoogleInput:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Search prompt to run on Google AI Mode or Google Mobile AI Overviews.
+        mode:
+          type: string
+          enum:
+            - ai_mode
+            - ai_overview
+          default: ai_mode
+          description: Query Google AI Mode (`ai_mode`) or Mobile AI Overviews (`ai_overview`).
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code (`gl`).
+        lang:
+          type: string
+          pattern: "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?$"
+          default: en
+          description: Language code (`hl`).
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        fresh:
+          type: boolean
+          default: false
+          description: Set true to bypass the 5-minute response cache and run a live browser read.
+        brands:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+            minLength: 1
+            maxLength: 120
+          description: Optional brand or domain terms to highlight in `mentionedBrands`.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    DataAiSearchBingCopilotInput:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Search prompt to run on Bing Copilot Search.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code (`cc`).
+        lang:
+          type: string
+          pattern: "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?$"
+          default: en
+          description: Language code (`setlang`).
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        fresh:
+          type: boolean
+          default: false
+          description: Set true to bypass the 5-minute response cache and run a live browser read.
+        brands:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+            minLength: 1
+            maxLength: 120
+          description: Optional brand or domain terms to highlight in `mentionedBrands`.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    DataAiSearchQueryInput:
+      type: object
+      required:
+        - query
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Search prompt to run on the AI search engine.
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        fresh:
+          type: boolean
+          default: false
+          description: Set true to bypass the 5-minute response cache and run a live browser read.
+        brands:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+            minLength: 1
+            maxLength: 120
+          description: Optional brand or domain terms to highlight in `mentionedBrands`.
         workspaceId:
           type: string
           format: uuid
@@ -16389,7 +16893,7 @@ components:
         between changes). Any authenticated request
         can also get `rate_limit_exceeded` when the API's request rate limit
         is exceeded; it comes with a `Retry-After` header in seconds. A
-        `/v1/data/*` lookup can also answer `rate_limited` when the target
+        `/v1/web/*` lookup can also answer `rate_limited` when the target
         data source temporarily rate-limits the request (no credits charged).
       required:
         - error

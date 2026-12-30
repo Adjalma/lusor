@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "luma",
   "name": "Lusor",
-  "description": "Run AI agents and phone.* scripts on real iOS and Android phones, and connect Playwright to Chrome on Android over CDP.",
+  "description": "Stealth mobile infrastructure for AI agents: Cloud iPhone and Android, local phones, residential and mobile proxies, phone numbers and Agent Mail, Web API (/v1/web/*), Interact, Agents, phone-cli, and Kits.",
   "colors": {
     "primary": "#111111",
     "light": "#FAFAFA",
@@ -47,29 +47,29 @@
                 ]
               },
               {
-                "group": "Phones",
+                "group": "Cloud & Personal Phones",
                 "icon": "mobile",
                 "pages": [
                   "phones/overview",
                   "phones/personal-vs-cloud",
                   "phones/internet-and-static-ip",
+                  "phones/phone-numbers-and-email",
+                  "phones/language-and-identity",
+                  "phones/location-and-timezone",
                   "phones/add-and-remove",
                   "phones/live-view",
-                  "phones/location-and-timezone",
-                  "phones/language-and-identity",
-                  "phones/phone-numbers-and-email",
                   "phones/shell",
                   "phones/browser-cdp",
                   "playwright"
                 ]
               },
               {
-                "group": "phone-cli & Local",
+                "group": "phone-cli, Kits & Local",
                 "icon": "terminal",
                 "pages": [
                   "core/phone-cli",
-                  "core/local-cli",
                   "core/kits-and-app-skills",
+                  "core/local-cli",
                   "core/built-on-pi",
                   "core/video-scraping",
                   "core/safety-and-human-approvals"
@@ -105,9 +105,10 @@
                 ]
               },
               {
-                "group": "App Data",
+                "group": "Web API & Screen Reading",
                 "icon": "table-list",
                 "pages": [
+                  "core/web-api",
                   "core/overview",
                   {
                     "group": "Scrape",
@@ -189,8 +190,455 @@
                 ]
               },
               {
-                "group": "Endpoints",
-                "openapi": "api-reference/openapi.yaml"
+                "group": "Web Search & Lookups",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "AI Search",
+                    "pages": [
+                      "POST /v1/web/ai-search/google",
+                      "POST /v1/web/ai-search/bing-copilot",
+                      "POST /v1/web/ai-search/chatgpt",
+                      "POST /v1/web/ai-search/perplexity",
+                      "POST /v1/web/ai-search/claude",
+                      "POST /v1/web/ai-search/gemini"
+                    ]
+                  },
+                  {
+                    "group": "Amazon",
+                    "pages": [
+                      "POST /v1/web/amazon/product",
+                      "POST /v1/web/amazon/search",
+                      "POST /v1/web/amazon/stealth-product",
+                      "POST /v1/web/amazon/stealth-search"
+                    ]
+                  },
+                  {
+                    "group": "Apple App Store",
+                    "pages": [
+                      "POST /v1/web/app-store/search",
+                      "POST /v1/web/app-store/app",
+                      "POST /v1/web/app-store/charts",
+                      "POST /v1/web/app-store/reviews"
+                    ]
+                  },
+                  "POST /v1/web/google-maps/search",
+                  {
+                    "group": "Google Play",
+                    "pages": [
+                      "POST /v1/web/play-store/search",
+                      "POST /v1/web/play-store/app",
+                      "POST /v1/web/play-store/reviews"
+                    ]
+                  },
+                  "POST /v1/web/google-shopping/search",
+                  "POST /v1/web/instagram/profile",
+                  {
+                    "group": "TikTok",
+                    "pages": [
+                      "POST /v1/web/tiktok/profile",
+                      "POST /v1/web/tiktok/video",
+                      "POST /v1/web/tiktok/search"
+                    ]
+                  },
+                  "POST /v1/web/x/profile",
+                  {
+                    "group": "YouTube",
+                    "pages": [
+                      "POST /v1/web/youtube/search",
+                      "POST /v1/web/youtube/video",
+                      "POST /v1/web/youtube/channel",
+                      "POST /v1/web/youtube/comments",
+                      "POST /v1/web/youtube/transcript"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Phone Actions & Reads",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "Run a task",
+                    "pages": [
+                      "POST /v1/agent",
+                      "GET /v1/agent/{id}"
+                    ]
+                  },
+                  {
+                    "group": "Read one screen",
+                    "pages": [
+                      "POST /v1/scrape",
+                      "GET /v1/scrape/{id}"
+                    ]
+                  },
+                  {
+                    "group": "Control a phone",
+                    "pages": [
+                      "POST /v1/interact",
+                      "GET /v1/interact/{id}",
+                      "POST /v1/interact/{id}",
+                      "POST /v1/interact/{id}/stop"
+                    ]
+                  },
+                  "POST /v1/map",
+                  {
+                    "group": "Crawl: Read screens and build the map",
+                    "pages": [
+                      "POST /v1/crawl",
+                      "GET /v1/crawl/{id}",
+                      "GET /v1/crawl/{id}/errors"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Agents & Routines",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "Skills",
+                    "pages": [
+                      "GET /v1/skills",
+                      "POST /v1/skills",
+                      "GET /v1/skills/{id}",
+                      "DELETE /v1/skills/{id}",
+                      "PATCH /v1/skills/{id}"
+                    ]
+                  },
+                  {
+                    "group": "Saved agents",
+                    "pages": [
+                      "GET /v1/agents",
+                      "POST /v1/agents",
+                      "POST /v1/agents/primary",
+                      "GET /v1/agents/trash",
+                      "GET /v1/agents/{id}",
+                      "DELETE /v1/agents/{id}",
+                      "PATCH /v1/agents/{id}",
+                      "POST /v1/agents/{id}/restore",
+                      "PUT /v1/agents/{id}/skills/{skillId}"
+                    ]
+                  },
+                  {
+                    "group": "Turns",
+                    "pages": [
+                      "POST /v1/agents/{id}/queue/retarget",
+                      "GET /v1/agents/{id}/turns",
+                      "POST /v1/agents/{id}/turns",
+                      "POST /v1/agents/{id}/turns/{sessionId}/cancel"
+                    ]
+                  },
+                  {
+                    "group": "Routines",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/agents/{agentId}/routines",
+                      "POST /v1/workspaces/{workspaceId}/agents/{agentId}/routines",
+                      "DELETE /v1/workspaces/{workspaceId}/agents/{agentId}/routines/{routineId}",
+                      "PATCH /v1/workspaces/{workspaceId}/agents/{agentId}/routines/{routineId}"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Runs & Live View",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "Sessions & results",
+                    "pages": [
+                      "GET /v1/sessions/{id}",
+                      "GET /v1/sessions/{id}/events",
+                      "GET /v1/sessions/{id}/breakdown",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/sessions",
+                      "GET /v1/sessions",
+                      "GET /v1/sessions/history-policy",
+                      "GET /v1/sessions/{id}/legacy",
+                      "GET /v1/sessions/{id}/status",
+                      "GET /v1/workspaces/{workspaceId}/outside-apps",
+                      "GET /v1/workspaces/{workspaceId}/outside-apps/{threadId}/runs"
+                    ]
+                  },
+                  {
+                    "group": "Manage a run",
+                    "pages": [
+                      "PATCH /v1/sessions/{id}",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/sessions",
+                      "POST /v1/sessions/{id}/stop",
+                      "DELETE /v1/sessions/{id}/queue/{invocationId}",
+                      "POST /v1/sessions/{id}/continue",
+                      "POST /v1/sessions/{id}/hitl"
+                    ]
+                  },
+                  {
+                    "group": "Recordings & replay",
+                    "pages": [
+                      "GET /v1/sessions/{id}/artifacts",
+                      "GET /v1/sessions/{id}/ui-states/{file}",
+                      "GET /v1/sessions/{id}/recording",
+                      "GET /v1/sessions/{id}/replay",
+                      "GET /v1/sessions/{id}/replay/frame"
+                    ]
+                  },
+                  {
+                    "group": "Live view",
+                    "pages": [
+                      "POST /v1/sessions/{id}/stream/start",
+                      "POST /v1/sessions/{id}/stream/connect",
+                      "POST /v1/sessions/{id}/stream/keepalive",
+                      "POST /v1/sessions/{id}/stream/request_frame",
+                      "POST /v1/sessions/{id}/stream/signal",
+                      "POST /v1/sessions/{id}/stream/stop",
+                      "GET /v1/sessions/{id}/stream/ice-servers",
+                      "GET /v1/sessions/{id}/stream/events",
+                      "POST /v1/live-view"
+                    ]
+                  },
+                  {
+                    "group": "Webhooks",
+                    "pages": [
+                      "GET /v1/webhooks",
+                      "POST /v1/webhooks",
+                      "POST /v1/webhooks/signing-secret/rotate",
+                      "DELETE /v1/webhooks/{id}",
+                      "POST /v1/webhooks/{id}/rotate-secret",
+                      "POST /v1/webhooks/{id}/test"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Phones & Apps",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "Manage phones",
+                    "pages": [
+                      "GET /v1/devices",
+                      "GET /v1/workspaces/{workspaceId}/devices",
+                      "POST /v1/workspaces/{workspaceId}/devices/deploy/preview",
+                      "POST /v1/workspaces/{workspaceId}/devices/deploy",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/remove/preview",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/remove",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/occupancy",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/reset",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/reset",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/restart",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/restart",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/activity",
+                      "PATCH /v1/devices/{deviceId}"
+                    ]
+                  },
+                  {
+                    "group": "Pay as you go",
+                    "pages": [
+                      "POST /v1/workspaces/{workspaceId}/devices/payg",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/pause",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/resume",
+                      "DELETE /v1/workspaces/{workspaceId}/devices/{deviceId}/payg"
+                    ]
+                  },
+                  {
+                    "group": "Apps & installs",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/apps",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/installs",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/installs",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/installs/events",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/installs/{installId}/uninstall",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/install-batches",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/install-batches/active",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/install-batches/{batchId}/cancel",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/app-store-installs",
+                      "GET /v1/catalog/apps",
+                      "GET /v1/catalog/apps/{package}/icon"
+                    ]
+                  },
+                  {
+                    "group": "Device tools",
+                    "pages": [
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/shell",
+                      "GET /v1/devices/{deviceId}/browser/cdp"
+                    ]
+                  },
+                  {
+                    "group": "Phone settings",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/language",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/language",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/identity",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/identity",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/advertising-id",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/advertising-id/reset"
+                    ]
+                  },
+                  {
+                    "group": "Notifications",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/notifications/settings",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/notifications/apps",
+                      "GET /v1/workspaces/{workspaceId}/notifications",
+                      "GET /v1/workspaces/{workspaceId}/notification-rules"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Network & Location",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "Location & time zone",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/geo",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/geo",
+                      "DELETE /v1/workspaces/{workspaceId}/devices/{deviceId}/geo"
+                    ]
+                  },
+                  {
+                    "group": "Internet routes",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/internet/locations",
+                      "GET /v1/workspaces/{workspaceId}/internet/catalog",
+                      "GET /v1/workspaces/{workspaceId}/internet/locations/{country}/states/{state}/cities",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/check",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/check",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/rotate",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/rotation",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/rotation"
+                    ]
+                  },
+                  {
+                    "group": "Persistent IPs",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip",
+                      "DELETE /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip/owned",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip/replace",
+                      "POST /v1/internet/persistent-ips/preview",
+                      "POST /v1/internet/persistent-ips",
+                      "GET /v1/internet/persistent-ips/operations/{operationId}",
+                      "DELETE /v1/internet/persistent-ips/{id}"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Phone Numbers & Email",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "Phone numbers & SMS",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/numbers",
+                      "GET /v1/workspaces/{workspaceId}/numbers/{phoneNumberId}",
+                      "GET /v1/workspaces/{workspaceId}/numbers/{phoneNumberId}/messages",
+                      "GET /v1/workspaces/{workspaceId}/number-orders/catalog",
+                      "POST /v1/workspaces/{workspaceId}/number-orders/quote",
+                      "POST /v1/workspaces/{workspaceId}/number-orders",
+                      "GET /v1/workspaces/{workspaceId}/number-orders/open",
+                      "GET /v1/workspaces/{workspaceId}/number-orders/{orderId}",
+                      "POST /v1/workspaces/{workspaceId}/number-orders/{orderId}/abandon",
+                      "POST /v1/workspaces/{workspaceId}/number-orders/cancellations"
+                    ]
+                  },
+                  {
+                    "group": "Email",
+                    "pages": [
+                      "GET /v1/emails/addresses",
+                      "POST /v1/emails/addresses",
+                      "POST /v1/emails/addresses/preview",
+                      "POST /v1/emails/addresses/{addressId}/remove-preview",
+                      "DELETE /v1/emails/addresses/{addressId}",
+                      "GET /v1/emails/messages"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Files & Datasets",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "Datasets",
+                    "pages": [
+                      "POST /v1/sessions/{id}/datasets",
+                      "GET /v1/datasets",
+                      "GET /v1/datasets/{id}",
+                      "DELETE /v1/datasets/{id}",
+                      "PATCH /v1/datasets/{id}"
+                    ]
+                  },
+                  {
+                    "group": "Files",
+                    "pages": [
+                      "GET /v1/files",
+                      "GET /v1/files/{fileId}",
+                      "GET /v1/files/{fileId}/download"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Workspace & Billing",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "Saved secrets",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/vault",
+                      "GET /v1/workspaces/{workspaceId}/vault/tags",
+                      "GET /v1/vault/{itemId}"
+                    ]
+                  },
+                  {
+                    "group": "Workspace",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}",
+                      "GET /v1/me"
+                    ]
+                  },
+                  "GET /v1/billing/plan",
+                  {
+                    "group": "Model keys",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/model-keys",
+                      "PUT /v1/workspaces/{workspaceId}/model-keys/{provider}",
+                      "DELETE /v1/workspaces/{workspaceId}/model-keys/{provider}"
+                    ]
+                  },
+                  "GET /v1/health"
+                ]
               }
             ]
           },
@@ -357,29 +805,29 @@
                 ]
               },
               {
-                "group": "폰",
+                "group": "클라우드 및 개인 폰",
                 "icon": "mobile",
                 "pages": [
                   "ko/phones/overview",
                   "ko/phones/personal-vs-cloud",
                   "ko/phones/internet-and-static-ip",
+                  "ko/phones/phone-numbers-and-email",
+                  "ko/phones/language-and-identity",
+                  "ko/phones/location-and-timezone",
                   "ko/phones/add-and-remove",
                   "ko/phones/live-view",
-                  "ko/phones/location-and-timezone",
-                  "ko/phones/language-and-identity",
-                  "ko/phones/phone-numbers-and-email",
                   "ko/phones/shell",
                   "ko/phones/browser-cdp",
                   "ko/playwright"
                 ]
               },
               {
-                "group": "phone-cli 및 로컬",
+                "group": "phone-cli, Kits 및 로컬",
                 "icon": "terminal",
                 "pages": [
                   "ko/core/phone-cli",
-                  "ko/core/local-cli",
                   "ko/core/kits-and-app-skills",
+                  "ko/core/local-cli",
                   "ko/core/built-on-pi",
                   "ko/core/video-scraping",
                   "ko/core/safety-and-human-approvals"
@@ -415,9 +863,10 @@
                 ]
               },
               {
-                "group": "앱 데이터",
+                "group": "웹 API 및 화면 읽기",
                 "icon": "table-list",
                 "pages": [
+                  "ko/core/web-api",
                   "ko/core/overview",
                   {
                     "group": "Scrape",
@@ -499,11 +948,455 @@
                 ]
               },
               {
-                "group": "엔드포인트",
+                "group": "웹 검색 및 조회",
                 "openapi": {
                   "source": "api-reference/openapi.yaml",
                   "directory": "ko/api-reference"
-                }
+                },
+                "pages": [
+                  {
+                    "group": "AI 검색",
+                    "pages": [
+                      "POST /v1/web/ai-search/google",
+                      "POST /v1/web/ai-search/bing-copilot",
+                      "POST /v1/web/ai-search/chatgpt",
+                      "POST /v1/web/ai-search/perplexity",
+                      "POST /v1/web/ai-search/claude",
+                      "POST /v1/web/ai-search/gemini"
+                    ]
+                  },
+                  {
+                    "group": "Amazon",
+                    "pages": [
+                      "POST /v1/web/amazon/product",
+                      "POST /v1/web/amazon/search",
+                      "POST /v1/web/amazon/stealth-product",
+                      "POST /v1/web/amazon/stealth-search"
+                    ]
+                  },
+                  {
+                    "group": "Apple App Store",
+                    "pages": [
+                      "POST /v1/web/app-store/search",
+                      "POST /v1/web/app-store/app",
+                      "POST /v1/web/app-store/charts",
+                      "POST /v1/web/app-store/reviews"
+                    ]
+                  },
+                  "POST /v1/web/google-maps/search",
+                  {
+                    "group": "Google Play",
+                    "pages": [
+                      "POST /v1/web/play-store/search",
+                      "POST /v1/web/play-store/app",
+                      "POST /v1/web/play-store/reviews"
+                    ]
+                  },
+                  "POST /v1/web/google-shopping/search",
+                  "POST /v1/web/instagram/profile",
+                  {
+                    "group": "TikTok",
+                    "pages": [
+                      "POST /v1/web/tiktok/profile",
+                      "POST /v1/web/tiktok/video",
+                      "POST /v1/web/tiktok/search"
+                    ]
+                  },
+                  "POST /v1/web/x/profile",
+                  {
+                    "group": "YouTube",
+                    "pages": [
+                      "POST /v1/web/youtube/search",
+                      "POST /v1/web/youtube/video",
+                      "POST /v1/web/youtube/channel",
+                      "POST /v1/web/youtube/comments",
+                      "POST /v1/web/youtube/transcript"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "폰 작업 및 읽기",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "작업 실행",
+                    "pages": [
+                      "POST /v1/agent",
+                      "GET /v1/agent/{id}"
+                    ]
+                  },
+                  {
+                    "group": "화면 하나 읽기",
+                    "pages": [
+                      "POST /v1/scrape",
+                      "GET /v1/scrape/{id}"
+                    ]
+                  },
+                  {
+                    "group": "폰 제어",
+                    "pages": [
+                      "POST /v1/interact",
+                      "GET /v1/interact/{id}",
+                      "POST /v1/interact/{id}",
+                      "POST /v1/interact/{id}/stop"
+                    ]
+                  },
+                  "POST /v1/map",
+                  {
+                    "group": "Crawl: 화면 읽기 및 맵 구축",
+                    "pages": [
+                      "POST /v1/crawl",
+                      "GET /v1/crawl/{id}",
+                      "GET /v1/crawl/{id}/errors"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "에이전트 및 루틴",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "스킬",
+                    "pages": [
+                      "GET /v1/skills",
+                      "POST /v1/skills",
+                      "GET /v1/skills/{id}",
+                      "DELETE /v1/skills/{id}",
+                      "PATCH /v1/skills/{id}"
+                    ]
+                  },
+                  {
+                    "group": "저장된 에이전트",
+                    "pages": [
+                      "GET /v1/agents",
+                      "POST /v1/agents",
+                      "POST /v1/agents/primary",
+                      "GET /v1/agents/trash",
+                      "GET /v1/agents/{id}",
+                      "DELETE /v1/agents/{id}",
+                      "PATCH /v1/agents/{id}",
+                      "POST /v1/agents/{id}/restore",
+                      "PUT /v1/agents/{id}/skills/{skillId}"
+                    ]
+                  },
+                  {
+                    "group": "턴",
+                    "pages": [
+                      "POST /v1/agents/{id}/queue/retarget",
+                      "GET /v1/agents/{id}/turns",
+                      "POST /v1/agents/{id}/turns",
+                      "POST /v1/agents/{id}/turns/{sessionId}/cancel"
+                    ]
+                  },
+                  {
+                    "group": "루틴",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/agents/{agentId}/routines",
+                      "POST /v1/workspaces/{workspaceId}/agents/{agentId}/routines",
+                      "DELETE /v1/workspaces/{workspaceId}/agents/{agentId}/routines/{routineId}",
+                      "PATCH /v1/workspaces/{workspaceId}/agents/{agentId}/routines/{routineId}"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "실행 및 라이브 뷰",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "세션 및 결과",
+                    "pages": [
+                      "GET /v1/sessions/{id}",
+                      "GET /v1/sessions/{id}/events",
+                      "GET /v1/sessions/{id}/breakdown",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/sessions",
+                      "GET /v1/sessions",
+                      "GET /v1/sessions/history-policy",
+                      "GET /v1/sessions/{id}/legacy",
+                      "GET /v1/sessions/{id}/status",
+                      "GET /v1/workspaces/{workspaceId}/outside-apps",
+                      "GET /v1/workspaces/{workspaceId}/outside-apps/{threadId}/runs"
+                    ]
+                  },
+                  {
+                    "group": "실행 관리",
+                    "pages": [
+                      "PATCH /v1/sessions/{id}",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/sessions",
+                      "POST /v1/sessions/{id}/stop",
+                      "DELETE /v1/sessions/{id}/queue/{invocationId}",
+                      "POST /v1/sessions/{id}/continue",
+                      "POST /v1/sessions/{id}/hitl"
+                    ]
+                  },
+                  {
+                    "group": "녹화 및 리플레이",
+                    "pages": [
+                      "GET /v1/sessions/{id}/artifacts",
+                      "GET /v1/sessions/{id}/ui-states/{file}",
+                      "GET /v1/sessions/{id}/recording",
+                      "GET /v1/sessions/{id}/replay",
+                      "GET /v1/sessions/{id}/replay/frame"
+                    ]
+                  },
+                  {
+                    "group": "라이브 뷰",
+                    "pages": [
+                      "POST /v1/sessions/{id}/stream/start",
+                      "POST /v1/sessions/{id}/stream/connect",
+                      "POST /v1/sessions/{id}/stream/keepalive",
+                      "POST /v1/sessions/{id}/stream/request_frame",
+                      "POST /v1/sessions/{id}/stream/signal",
+                      "POST /v1/sessions/{id}/stream/stop",
+                      "GET /v1/sessions/{id}/stream/ice-servers",
+                      "GET /v1/sessions/{id}/stream/events",
+                      "POST /v1/live-view"
+                    ]
+                  },
+                  {
+                    "group": "웹훅",
+                    "pages": [
+                      "GET /v1/webhooks",
+                      "POST /v1/webhooks",
+                      "POST /v1/webhooks/signing-secret/rotate",
+                      "DELETE /v1/webhooks/{id}",
+                      "POST /v1/webhooks/{id}/rotate-secret",
+                      "POST /v1/webhooks/{id}/test"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "폰 및 앱",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "폰 관리",
+                    "pages": [
+                      "GET /v1/devices",
+                      "GET /v1/workspaces/{workspaceId}/devices",
+                      "POST /v1/workspaces/{workspaceId}/devices/deploy/preview",
+                      "POST /v1/workspaces/{workspaceId}/devices/deploy",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/remove/preview",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/remove",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/occupancy",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/reset",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/reset",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/restart",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/restart",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/activity",
+                      "PATCH /v1/devices/{deviceId}"
+                    ]
+                  },
+                  {
+                    "group": "종량제",
+                    "pages": [
+                      "POST /v1/workspaces/{workspaceId}/devices/payg",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/pause",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/resume",
+                      "DELETE /v1/workspaces/{workspaceId}/devices/{deviceId}/payg"
+                    ]
+                  },
+                  {
+                    "group": "앱 및 설치",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/apps",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/installs",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/installs",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/installs/events",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/installs/{installId}/uninstall",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/install-batches",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/install-batches/active",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/install-batches/{batchId}/cancel",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/app-store-installs",
+                      "GET /v1/catalog/apps",
+                      "GET /v1/catalog/apps/{package}/icon"
+                    ]
+                  },
+                  {
+                    "group": "기기 도구",
+                    "pages": [
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/shell",
+                      "GET /v1/devices/{deviceId}/browser/cdp"
+                    ]
+                  },
+                  {
+                    "group": "폰 설정",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/language",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/language",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/identity",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/identity",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/advertising-id",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/advertising-id/reset"
+                    ]
+                  },
+                  {
+                    "group": "알림",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/notifications/settings",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/notifications/apps",
+                      "GET /v1/workspaces/{workspaceId}/notifications",
+                      "GET /v1/workspaces/{workspaceId}/notification-rules"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "네트워크 및 위치",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "위치 및 시간대",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/geo",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/geo",
+                      "DELETE /v1/workspaces/{workspaceId}/devices/{deviceId}/geo"
+                    ]
+                  },
+                  {
+                    "group": "인터넷 경로",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/internet/locations",
+                      "GET /v1/workspaces/{workspaceId}/internet/catalog",
+                      "GET /v1/workspaces/{workspaceId}/internet/locations/{country}/states/{state}/cities",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/check",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/check",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/rotate",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/rotation",
+                      "PUT /v1/workspaces/{workspaceId}/devices/{deviceId}/internet-location/rotation"
+                    ]
+                  },
+                  {
+                    "group": "고정 IP",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip",
+                      "POST /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip",
+                      "DELETE /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip/owned",
+                      "GET /v1/workspaces/{workspaceId}/devices/{deviceId}/static-ip/replace",
+                      "POST /v1/internet/persistent-ips/preview",
+                      "POST /v1/internet/persistent-ips",
+                      "GET /v1/internet/persistent-ips/operations/{operationId}",
+                      "DELETE /v1/internet/persistent-ips/{id}"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "전화번호 및 이메일",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "전화번호 및 SMS",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/numbers",
+                      "GET /v1/workspaces/{workspaceId}/numbers/{phoneNumberId}",
+                      "GET /v1/workspaces/{workspaceId}/numbers/{phoneNumberId}/messages",
+                      "GET /v1/workspaces/{workspaceId}/number-orders/catalog",
+                      "POST /v1/workspaces/{workspaceId}/number-orders/quote",
+                      "POST /v1/workspaces/{workspaceId}/number-orders",
+                      "GET /v1/workspaces/{workspaceId}/number-orders/open",
+                      "GET /v1/workspaces/{workspaceId}/number-orders/{orderId}",
+                      "POST /v1/workspaces/{workspaceId}/number-orders/{orderId}/abandon",
+                      "POST /v1/workspaces/{workspaceId}/number-orders/cancellations"
+                    ]
+                  },
+                  {
+                    "group": "이메일",
+                    "pages": [
+                      "GET /v1/emails/addresses",
+                      "POST /v1/emails/addresses",
+                      "POST /v1/emails/addresses/preview",
+                      "POST /v1/emails/addresses/{addressId}/remove-preview",
+                      "DELETE /v1/emails/addresses/{addressId}",
+                      "GET /v1/emails/messages"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "파일 및 데이터셋",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "데이터셋",
+                    "pages": [
+                      "POST /v1/sessions/{id}/datasets",
+                      "GET /v1/datasets",
+                      "GET /v1/datasets/{id}",
+                      "DELETE /v1/datasets/{id}",
+                      "PATCH /v1/datasets/{id}"
+                    ]
+                  },
+                  {
+                    "group": "파일",
+                    "pages": [
+                      "GET /v1/files",
+                      "GET /v1/files/{fileId}",
+                      "GET /v1/files/{fileId}/download"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "워크스페이스 및 결제",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                },
+                "pages": [
+                  {
+                    "group": "저장된 시크릿",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/vault",
+                      "GET /v1/workspaces/{workspaceId}/vault/tags",
+                      "GET /v1/vault/{itemId}"
+                    ]
+                  },
+                  {
+                    "group": "워크스페이스",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}",
+                      "GET /v1/me"
+                    ]
+                  },
+                  "GET /v1/billing/plan",
+                  {
+                    "group": "모델 키",
+                    "pages": [
+                      "GET /v1/workspaces/{workspaceId}/model-keys",
+                      "PUT /v1/workspaces/{workspaceId}/model-keys/{provider}",
+                      "DELETE /v1/workspaces/{workspaceId}/model-keys/{provider}"
+                    ]
+                  },
+                  "GET /v1/health"
+                ]
               }
             ]
           },
@@ -682,6 +1575,254 @@
     {
       "source": "/app-data/agent",
       "destination": "/core/agent"
+    },
+    {
+      "source": "/core/data-api",
+      "destination": "/core/web-api"
+    },
+    {
+      "source": "/ko/core/data-api",
+      "destination": "/ko/core/web-api"
+    },
+    {
+      "source": "/api-reference/data/get-amazon-product-details-via-stealth-browser",
+      "destination": "/api-reference/web/get-amazon-product-details-via-stealth-browser"
+    },
+    {
+      "source": "/api-reference/data/get-apple-app-store-app-details",
+      "destination": "/api-reference/web/get-apple-app-store-app-details"
+    },
+    {
+      "source": "/api-reference/data/get-apple-app-store-top-charts",
+      "destination": "/api-reference/web/get-apple-app-store-top-charts"
+    },
+    {
+      "source": "/api-reference/data/get-apple-app-store-user-reviews",
+      "destination": "/api-reference/web/get-apple-app-store-user-reviews"
+    },
+    {
+      "source": "/api-reference/data/get-google-play-store-app-details",
+      "destination": "/api-reference/web/get-google-play-store-app-details"
+    },
+    {
+      "source": "/api-reference/data/get-google-play-store-user-reviews",
+      "destination": "/api-reference/web/get-google-play-store-user-reviews"
+    },
+    {
+      "source": "/api-reference/data/get-public-amazon-product-details",
+      "destination": "/api-reference/web/get-public-amazon-product-details"
+    },
+    {
+      "source": "/api-reference/data/get-public-instagram-profile-and-recent-grid-posts",
+      "destination": "/api-reference/web/get-public-instagram-profile-and-recent-grid-posts"
+    },
+    {
+      "source": "/api-reference/data/get-public-tiktok-profile",
+      "destination": "/api-reference/web/get-public-tiktok-profile"
+    },
+    {
+      "source": "/api-reference/data/get-public-tiktok-video-details",
+      "destination": "/api-reference/web/get-public-tiktok-video-details"
+    },
+    {
+      "source": "/api-reference/data/get-public-x-profile-and-recent-posts",
+      "destination": "/api-reference/web/get-public-x-profile-and-recent-posts"
+    },
+    {
+      "source": "/api-reference/data/get-youtube-channel-profile",
+      "destination": "/api-reference/web/get-youtube-channel-profile"
+    },
+    {
+      "source": "/api-reference/data/get-youtube-video-comments",
+      "destination": "/api-reference/web/get-youtube-video-comments"
+    },
+    {
+      "source": "/api-reference/data/get-youtube-video-metadata",
+      "destination": "/api-reference/web/get-youtube-video-metadata"
+    },
+    {
+      "source": "/api-reference/data/get-youtube-video-transcript",
+      "destination": "/api-reference/web/get-youtube-video-transcript"
+    },
+    {
+      "source": "/api-reference/data/query-bing-copilot-search",
+      "destination": "/api-reference/web/query-bing-copilot-search"
+    },
+    {
+      "source": "/api-reference/data/query-chatgpt-web-search",
+      "destination": "/api-reference/web/query-chatgpt-web-search"
+    },
+    {
+      "source": "/api-reference/data/query-claude-ai-search",
+      "destination": "/api-reference/web/query-claude-ai-search"
+    },
+    {
+      "source": "/api-reference/data/query-gemini-ai-search",
+      "destination": "/api-reference/web/query-gemini-ai-search"
+    },
+    {
+      "source": "/api-reference/data/query-google-ai-mode-or-mobile-ai-overviews",
+      "destination": "/api-reference/web/query-google-ai-mode-or-mobile-ai-overviews"
+    },
+    {
+      "source": "/api-reference/data/query-perplexity-ai-search",
+      "destination": "/api-reference/web/query-perplexity-ai-search"
+    },
+    {
+      "source": "/api-reference/data/search-amazon-products-via-stealth-browser",
+      "destination": "/api-reference/web/search-amazon-products-via-stealth-browser"
+    },
+    {
+      "source": "/api-reference/data/search-apple-app-store-apps",
+      "destination": "/api-reference/web/search-apple-app-store-apps"
+    },
+    {
+      "source": "/api-reference/data/search-google-maps-places",
+      "destination": "/api-reference/web/search-google-maps-places"
+    },
+    {
+      "source": "/api-reference/data/search-google-play-store-apps",
+      "destination": "/api-reference/web/search-google-play-store-apps"
+    },
+    {
+      "source": "/api-reference/data/search-google-shopping-products",
+      "destination": "/api-reference/web/search-google-shopping-products"
+    },
+    {
+      "source": "/api-reference/data/search-public-amazon-products",
+      "destination": "/api-reference/web/search-public-amazon-products"
+    },
+    {
+      "source": "/api-reference/data/search-public-tiktok-videos",
+      "destination": "/api-reference/web/search-public-tiktok-videos"
+    },
+    {
+      "source": "/api-reference/data/search-youtube-videos",
+      "destination": "/api-reference/web/search-youtube-videos"
+    },
+    {
+      "source": "/api-reference/open-a-tasks-viewer-link",
+      "destination": "/api-reference/liveview/open-a-tasks-viewer-link"
+    },
+    {
+      "source": "/ko/api-reference/data/get-amazon-product-details-via-stealth-browser",
+      "destination": "/ko/api-reference/web/get-amazon-product-details-via-stealth-browser"
+    },
+    {
+      "source": "/ko/api-reference/data/get-apple-app-store-app-details",
+      "destination": "/ko/api-reference/web/get-apple-app-store-app-details"
+    },
+    {
+      "source": "/ko/api-reference/data/get-apple-app-store-top-charts",
+      "destination": "/ko/api-reference/web/get-apple-app-store-top-charts"
+    },
+    {
+      "source": "/ko/api-reference/data/get-apple-app-store-user-reviews",
+      "destination": "/ko/api-reference/web/get-apple-app-store-user-reviews"
+    },
+    {
+      "source": "/ko/api-reference/data/get-google-play-store-app-details",
+      "destination": "/ko/api-reference/web/get-google-play-store-app-details"
+    },
+    {
+      "source": "/ko/api-reference/data/get-google-play-store-user-reviews",
+      "destination": "/ko/api-reference/web/get-google-play-store-user-reviews"
+    },
+    {
+      "source": "/ko/api-reference/data/get-public-amazon-product-details",
+      "destination": "/ko/api-reference/web/get-public-amazon-product-details"
+    },
+    {
+      "source": "/ko/api-reference/data/get-public-instagram-profile-and-recent-grid-posts",
+      "destination": "/ko/api-reference/web/get-public-instagram-profile-and-recent-grid-posts"
+    },
+    {
+      "source": "/ko/api-reference/data/get-public-tiktok-profile",
+      "destination": "/ko/api-reference/web/get-public-tiktok-profile"
+    },
+    {
+      "source": "/ko/api-reference/data/get-public-tiktok-video-details",
+      "destination": "/ko/api-reference/web/get-public-tiktok-video-details"
+    },
+    {
+      "source": "/ko/api-reference/data/get-public-x-profile-and-recent-posts",
+      "destination": "/ko/api-reference/web/get-public-x-profile-and-recent-posts"
+    },
+    {
+      "source": "/ko/api-reference/data/get-youtube-channel-profile",
+      "destination": "/ko/api-reference/web/get-youtube-channel-profile"
+    },
+    {
+      "source": "/ko/api-reference/data/get-youtube-video-comments",
+      "destination": "/ko/api-reference/web/get-youtube-video-comments"
+    },
+    {
+      "source": "/ko/api-reference/data/get-youtube-video-metadata",
+      "destination": "/ko/api-reference/web/get-youtube-video-metadata"
+    },
+    {
+      "source": "/ko/api-reference/data/get-youtube-video-transcript",
+      "destination": "/ko/api-reference/web/get-youtube-video-transcript"
+    },
+    {
+      "source": "/ko/api-reference/data/query-bing-copilot-search",
+      "destination": "/ko/api-reference/web/query-bing-copilot-search"
+    },
+    {
+      "source": "/ko/api-reference/data/query-chatgpt-web-search",
+      "destination": "/ko/api-reference/web/query-chatgpt-web-search"
+    },
+    {
+      "source": "/ko/api-reference/data/query-claude-ai-search",
+      "destination": "/ko/api-reference/web/query-claude-ai-search"
+    },
+    {
+      "source": "/ko/api-reference/data/query-gemini-ai-search",
+      "destination": "/ko/api-reference/web/query-gemini-ai-search"
+    },
+    {
+      "source": "/ko/api-reference/data/query-google-ai-mode-or-mobile-ai-overviews",
+      "destination": "/ko/api-reference/web/query-google-ai-mode-or-mobile-ai-overviews"
+    },
+    {
+      "source": "/ko/api-reference/data/query-perplexity-ai-search",
+      "destination": "/ko/api-reference/web/query-perplexity-ai-search"
+    },
+    {
+      "source": "/ko/api-reference/data/search-amazon-products-via-stealth-browser",
+      "destination": "/ko/api-reference/web/search-amazon-products-via-stealth-browser"
+    },
+    {
+      "source": "/ko/api-reference/data/search-apple-app-store-apps",
+      "destination": "/ko/api-reference/web/search-apple-app-store-apps"
+    },
+    {
+      "source": "/ko/api-reference/data/search-google-maps-places",
+      "destination": "/ko/api-reference/web/search-google-maps-places"
+    },
+    {
+      "source": "/ko/api-reference/data/search-google-play-store-apps",
+      "destination": "/ko/api-reference/web/search-google-play-store-apps"
+    },
+    {
+      "source": "/ko/api-reference/data/search-google-shopping-products",
+      "destination": "/ko/api-reference/web/search-google-shopping-products"
+    },
+    {
+      "source": "/ko/api-reference/data/search-public-amazon-products",
+      "destination": "/ko/api-reference/web/search-public-amazon-products"
+    },
+    {
+      "source": "/ko/api-reference/data/search-public-tiktok-videos",
+      "destination": "/ko/api-reference/web/search-public-tiktok-videos"
+    },
+    {
+      "source": "/ko/api-reference/data/search-youtube-videos",
+      "destination": "/ko/api-reference/web/search-youtube-videos"
+    },
+    {
+      "source": "/ko/api-reference/open-a-tasks-viewer-link",
+      "destination": "/ko/api-reference/liveview/open-a-tasks-viewer-link"
     }
   ],
   "api": {

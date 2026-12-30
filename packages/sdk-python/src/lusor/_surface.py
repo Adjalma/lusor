@@ -40,31 +40,6 @@ from .rest.api.app_installs import (
 )
 from .rest.api.billing import get_plan
 from .rest.api.catalog import get_catalog_app_icon, list_catalog_apps, search_ios_catalog
-from .rest.api.data import (
-    data_amazon_product,
-    data_amazon_search,
-    data_amazon_stealth_product,
-    data_amazon_stealth_search,
-    data_app_store_app,
-    data_app_store_charts,
-    data_app_store_reviews,
-    data_app_store_search,
-    data_google_maps_search,
-    data_google_shopping_search,
-    data_instagram_profile,
-    data_play_store_app,
-    data_play_store_reviews,
-    data_play_store_search,
-    data_tiktok_profile,
-    data_tiktok_search,
-    data_tiktok_video,
-    data_x_profile,
-    data_youtube_channel,
-    data_youtube_comments,
-    data_youtube_search,
-    data_youtube_transcript,
-    data_youtube_video,
-)
 from .rest.api.datasets import delete_dataset, get_dataset, list_datasets, promote_session_dataset, update_dataset
 from .rest.api.devices import (
     cancel_persistent_ip,
@@ -168,6 +143,37 @@ from .rest.api.sessions import (
 )
 from .rest.api.shell import device_shell
 from .rest.api.skills import create_skill, delete_skill, get_skill, list_skills, update_skill
+from .rest.api.web import (
+    web_ai_search_bing_copilot,
+    web_ai_search_chatgpt,
+    web_ai_search_claude,
+    web_ai_search_gemini,
+    web_ai_search_google,
+    web_ai_search_perplexity,
+    web_amazon_product,
+    web_amazon_search,
+    web_amazon_stealth_product,
+    web_amazon_stealth_search,
+    web_app_store_app,
+    web_app_store_charts,
+    web_app_store_reviews,
+    web_app_store_search,
+    web_google_maps_search,
+    web_google_shopping_search,
+    web_instagram_profile,
+    web_play_store_app,
+    web_play_store_reviews,
+    web_play_store_search,
+    web_tiktok_profile,
+    web_tiktok_search,
+    web_tiktok_video,
+    web_x_profile,
+    web_youtube_channel,
+    web_youtube_comments,
+    web_youtube_search,
+    web_youtube_transcript,
+    web_youtube_video,
+)
 from .rest.api.webhooks import (
     create_webhook,
     delete_webhook,
@@ -211,6 +217,10 @@ from .rest.models.create_routine_response_201 import CreateRoutineResponse201
 from .rest.models.create_session_input import CreateSessionInput
 from .rest.models.create_session_result import CreateSessionResult
 from .rest.models.create_skill_input import CreateSkillInput
+from .rest.models.data_ai_search_bing_copilot_input import DataAiSearchBingCopilotInput
+from .rest.models.data_ai_search_google_input import DataAiSearchGoogleInput
+from .rest.models.data_ai_search_query_input import DataAiSearchQueryInput
+from .rest.models.data_ai_search_response import DataAiSearchResponse
 from .rest.models.data_amazon_product_input import DataAmazonProductInput
 from .rest.models.data_amazon_product_response import DataAmazonProductResponse
 from .rest.models.data_amazon_search_input import DataAmazonSearchInput
@@ -436,7 +446,78 @@ class AgentsTurns(_Group):
         )
 
 
-class DataAmazon(_Group):
+class WebAiSearch(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def google(
+        self, *, body: DataAiSearchGoogleInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAiSearchResponse:
+        """Query Google AI Mode or Mobile AI Overviews."""
+        return self._lusor._call(
+            web_ai_search_google.sync_detailed,
+            False,
+            body=_model(DataAiSearchGoogleInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def bing_copilot(
+        self, *, body: DataAiSearchBingCopilotInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAiSearchResponse:
+        """Query Bing Copilot Search."""
+        return self._lusor._call(
+            web_ai_search_bing_copilot.sync_detailed,
+            False,
+            body=_model(DataAiSearchBingCopilotInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def chatgpt(
+        self, *, body: DataAiSearchQueryInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAiSearchResponse:
+        """Query ChatGPT web search."""
+        return self._lusor._call(
+            web_ai_search_chatgpt.sync_detailed,
+            False,
+            body=_model(DataAiSearchQueryInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def perplexity(
+        self, *, body: DataAiSearchQueryInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAiSearchResponse:
+        """Query Perplexity AI search."""
+        return self._lusor._call(
+            web_ai_search_perplexity.sync_detailed,
+            False,
+            body=_model(DataAiSearchQueryInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def claude(
+        self, *, body: DataAiSearchQueryInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAiSearchResponse:
+        """Query Claude AI search."""
+        return self._lusor._call(
+            web_ai_search_claude.sync_detailed,
+            False,
+            body=_model(DataAiSearchQueryInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def gemini(
+        self, *, body: DataAiSearchQueryInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAiSearchResponse:
+        """Query Gemini AI search."""
+        return self._lusor._call(
+            web_ai_search_gemini.sync_detailed,
+            False,
+            body=_model(DataAiSearchQueryInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+
+class WebAmazon(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -445,7 +526,7 @@ class DataAmazon(_Group):
     ) -> DataAmazonProductResponse:
         """Get public Amazon product details."""
         return self._lusor._call(
-            data_amazon_product.sync_detailed,
+            web_amazon_product.sync_detailed,
             False,
             body=_model(DataAmazonProductInput, body),
             idempotency_key=idempotency_key,
@@ -456,7 +537,7 @@ class DataAmazon(_Group):
     ) -> DataAmazonSearchResponse:
         """Search public Amazon products."""
         return self._lusor._call(
-            data_amazon_search.sync_detailed,
+            web_amazon_search.sync_detailed,
             False,
             body=_model(DataAmazonSearchInput, body),
             idempotency_key=idempotency_key,
@@ -467,7 +548,7 @@ class DataAmazon(_Group):
     ) -> DataAmazonProductResponse:
         """Get Amazon product details via stealth browser."""
         return self._lusor._call(
-            data_amazon_stealth_product.sync_detailed,
+            web_amazon_stealth_product.sync_detailed,
             False,
             body=_model(DataAmazonStealthProductInput, body),
             idempotency_key=idempotency_key,
@@ -478,14 +559,14 @@ class DataAmazon(_Group):
     ) -> DataAmazonSearchResponse:
         """Search Amazon products via stealth browser."""
         return self._lusor._call(
-            data_amazon_stealth_search.sync_detailed,
+            web_amazon_stealth_search.sync_detailed,
             False,
             body=_model(DataAmazonStealthSearchInput, body),
             idempotency_key=idempotency_key,
         )
 
 
-class DataAppStore(_Group):
+class WebAppStore(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -494,7 +575,7 @@ class DataAppStore(_Group):
     ) -> DataAppStoreSearchResponse:
         """Search Apple App Store apps."""
         return self._lusor._call(
-            data_app_store_search.sync_detailed,
+            web_app_store_search.sync_detailed,
             False,
             body=_model(DataAppStoreSearchInput, body),
             idempotency_key=idempotency_key,
@@ -505,7 +586,7 @@ class DataAppStore(_Group):
     ) -> DataAppStoreAppResponse:
         """Get Apple App Store app details."""
         return self._lusor._call(
-            data_app_store_app.sync_detailed,
+            web_app_store_app.sync_detailed,
             False,
             body=_model(DataAppStoreAppInput, body),
             idempotency_key=idempotency_key,
@@ -516,7 +597,7 @@ class DataAppStore(_Group):
     ) -> DataAppStoreChartsResponse:
         """Get Apple App Store top charts."""
         return self._lusor._call(
-            data_app_store_charts.sync_detailed,
+            web_app_store_charts.sync_detailed,
             False,
             body=_model(DataAppStoreChartsInput, body),
             idempotency_key=idempotency_key,
@@ -527,14 +608,14 @@ class DataAppStore(_Group):
     ) -> DataAppStoreReviewsResponse:
         """Get Apple App Store user reviews."""
         return self._lusor._call(
-            data_app_store_reviews.sync_detailed,
+            web_app_store_reviews.sync_detailed,
             False,
             body=_model(DataAppStoreReviewsInput, body),
             idempotency_key=idempotency_key,
         )
 
 
-class DataGoogleMaps(_Group):
+class WebGoogleMaps(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -543,14 +624,14 @@ class DataGoogleMaps(_Group):
     ) -> DataGoogleMapsSearchResponse:
         """Search Google Maps places."""
         return self._lusor._call(
-            data_google_maps_search.sync_detailed,
+            web_google_maps_search.sync_detailed,
             False,
             body=_model(DataGoogleMapsSearchInput, body),
             idempotency_key=idempotency_key,
         )
 
 
-class DataGoogleShopping(_Group):
+class WebGoogleShopping(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -559,14 +640,14 @@ class DataGoogleShopping(_Group):
     ) -> DataGoogleShoppingSearchResponse:
         """Search Google Shopping products."""
         return self._lusor._call(
-            data_google_shopping_search.sync_detailed,
+            web_google_shopping_search.sync_detailed,
             False,
             body=_model(DataGoogleShoppingSearchInput, body),
             idempotency_key=idempotency_key,
         )
 
 
-class DataInstagram(_Group):
+class WebInstagram(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -575,14 +656,14 @@ class DataInstagram(_Group):
     ) -> DataInstagramProfileResponse:
         """Get public Instagram profile and recent grid posts."""
         return self._lusor._call(
-            data_instagram_profile.sync_detailed,
+            web_instagram_profile.sync_detailed,
             False,
             body=_model(DataInstagramProfileInput, body),
             idempotency_key=idempotency_key,
         )
 
 
-class DataPlayStore(_Group):
+class WebPlayStore(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -591,7 +672,7 @@ class DataPlayStore(_Group):
     ) -> DataPlayStoreSearchResponse:
         """Search Google Play Store apps."""
         return self._lusor._call(
-            data_play_store_search.sync_detailed,
+            web_play_store_search.sync_detailed,
             False,
             body=_model(DataPlayStoreSearchInput, body),
             idempotency_key=idempotency_key,
@@ -602,7 +683,7 @@ class DataPlayStore(_Group):
     ) -> DataPlayStoreAppResponse:
         """Get Google Play Store app details."""
         return self._lusor._call(
-            data_play_store_app.sync_detailed,
+            web_play_store_app.sync_detailed,
             False,
             body=_model(DataPlayStoreAppInput, body),
             idempotency_key=idempotency_key,
@@ -613,14 +694,14 @@ class DataPlayStore(_Group):
     ) -> DataPlayStoreReviewsResponse:
         """Get Google Play Store user reviews."""
         return self._lusor._call(
-            data_play_store_reviews.sync_detailed,
+            web_play_store_reviews.sync_detailed,
             False,
             body=_model(DataPlayStoreReviewsInput, body),
             idempotency_key=idempotency_key,
         )
 
 
-class DataTiktok(_Group):
+class WebTiktok(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -629,7 +710,7 @@ class DataTiktok(_Group):
     ) -> DataTiktokProfileResponse:
         """Get public TikTok profile."""
         return self._lusor._call(
-            data_tiktok_profile.sync_detailed,
+            web_tiktok_profile.sync_detailed,
             False,
             body=_model(DataTiktokProfileInput, body),
             idempotency_key=idempotency_key,
@@ -640,7 +721,7 @@ class DataTiktok(_Group):
     ) -> DataTiktokVideoResponse:
         """Get public TikTok video details."""
         return self._lusor._call(
-            data_tiktok_video.sync_detailed,
+            web_tiktok_video.sync_detailed,
             False,
             body=_model(DataTiktokVideoInput, body),
             idempotency_key=idempotency_key,
@@ -651,14 +732,14 @@ class DataTiktok(_Group):
     ) -> DataTiktokSearchResponse:
         """Search public TikTok videos."""
         return self._lusor._call(
-            data_tiktok_search.sync_detailed,
+            web_tiktok_search.sync_detailed,
             False,
             body=_model(DataTiktokSearchInput, body),
             idempotency_key=idempotency_key,
         )
 
 
-class DataX(_Group):
+class WebX(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -667,11 +748,11 @@ class DataX(_Group):
     ) -> DataXProfileResponse:
         """Get public X profile and recent posts."""
         return self._lusor._call(
-            data_x_profile.sync_detailed, False, body=_model(DataXProfileInput, body), idempotency_key=idempotency_key
+            web_x_profile.sync_detailed, False, body=_model(DataXProfileInput, body), idempotency_key=idempotency_key
         )
 
 
-class DataYoutube(_Group):
+class WebYoutube(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
 
@@ -680,7 +761,7 @@ class DataYoutube(_Group):
     ) -> DataYoutubeSearchResponse:
         """Search YouTube videos."""
         return self._lusor._call(
-            data_youtube_search.sync_detailed,
+            web_youtube_search.sync_detailed,
             False,
             body=_model(DataYoutubeSearchInput, body),
             idempotency_key=idempotency_key,
@@ -691,7 +772,7 @@ class DataYoutube(_Group):
     ) -> DataYoutubeVideoResponse:
         """Get YouTube video metadata."""
         return self._lusor._call(
-            data_youtube_video.sync_detailed,
+            web_youtube_video.sync_detailed,
             False,
             body=_model(DataYoutubeVideoInput, body),
             idempotency_key=idempotency_key,
@@ -702,7 +783,7 @@ class DataYoutube(_Group):
     ) -> DataYoutubeChannelResponse:
         """Get YouTube channel profile."""
         return self._lusor._call(
-            data_youtube_channel.sync_detailed,
+            web_youtube_channel.sync_detailed,
             False,
             body=_model(DataYoutubeChannelInput, body),
             idempotency_key=idempotency_key,
@@ -713,7 +794,7 @@ class DataYoutube(_Group):
     ) -> DataYoutubeCommentsResponse:
         """Get YouTube video comments."""
         return self._lusor._call(
-            data_youtube_comments.sync_detailed,
+            web_youtube_comments.sync_detailed,
             False,
             body=_model(DataYoutubeCommentsInput, body),
             idempotency_key=idempotency_key,
@@ -724,7 +805,7 @@ class DataYoutube(_Group):
     ) -> DataYoutubeTranscriptResponse:
         """Get YouTube video transcript."""
         return self._lusor._call(
-            data_youtube_transcript.sync_detailed,
+            web_youtube_transcript.sync_detailed,
             False,
             body=_model(DataYoutubeTranscriptInput, body),
             idempotency_key=idempotency_key,
@@ -970,20 +1051,6 @@ class Catalog(_Group):
     def get_app_icon(self, package: str, *, workspace_id: UUID | Unset = UNSET) -> File:
         """Get a catalog app's icon (binary image)."""
         return self._lusor._call(get_catalog_app_icon.sync_detailed, True, package=package, workspace_id=workspace_id)
-
-
-class Data(_Group):
-    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
-        super().__init__(lusor, device, session)
-        self.amazon = DataAmazon(self._lusor)
-        self.app_store = DataAppStore(self._lusor)
-        self.google_maps = DataGoogleMaps(self._lusor)
-        self.google_shopping = DataGoogleShopping(self._lusor)
-        self.instagram = DataInstagram(self._lusor)
-        self.play_store = DataPlayStore(self._lusor)
-        self.tiktok = DataTiktok(self._lusor)
-        self.x = DataX(self._lusor)
-        self.youtube = DataYoutube(self._lusor)
 
 
 class Datasets(_Group):
@@ -1561,6 +1628,21 @@ class Skills(_Group):
         return cast(None, self._lusor._call(delete_skill.sync_detailed, False, id=id))
 
 
+class Web(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+        self.ai_search = WebAiSearch(self._lusor)
+        self.amazon = WebAmazon(self._lusor)
+        self.app_store = WebAppStore(self._lusor)
+        self.google_maps = WebGoogleMaps(self._lusor)
+        self.google_shopping = WebGoogleShopping(self._lusor)
+        self.instagram = WebInstagram(self._lusor)
+        self.play_store = WebPlayStore(self._lusor)
+        self.tiktok = WebTiktok(self._lusor)
+        self.x = WebX(self._lusor)
+        self.youtube = WebYoutube(self._lusor)
+
+
 class Webhooks(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
@@ -1947,7 +2029,6 @@ class _Resources:
         self.agents = Agents(self._lusor)
         self.billing = Billing(self._lusor)
         self.catalog = Catalog(self._lusor)
-        self.data = Data(self._lusor)
         self.datasets = Datasets(self._lusor)
         self.devices = Devices(self._lusor)
         self.emails = Emails(self._lusor)
@@ -1964,6 +2045,7 @@ class _Resources:
         self.secrets = Secrets(self._lusor)
         self.sessions = Sessions(self._lusor)
         self.skills = Skills(self._lusor)
+        self.web = Web(self._lusor)
         self.webhooks = Webhooks(self._lusor)
         self.workspaces = Workspaces(self._lusor)
 

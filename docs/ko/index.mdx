@@ -1,14 +1,14 @@
 ---
 title: "소개"
-description: "실제 iOS 및 Android 휴대폰에서 AI 에이전트와 phone.* 스크립트를 실행하고, CDP를 통해 Android의 Chrome에 Playwright를 연결합니다."
+description: "실제 iOS 및 Android 휴대폰, 프록시, 전화번호, Agent Mail, /v1/web/* 웹 API를 제공하는 AI 에이전트용 스텔스 모바일 인프라."
 ---
 
-Lusor는 AI 에이전트에게 실제 휴대폰을 제공합니다. 워크스페이스의 휴대폰은 iPhone이나 Android 휴대폰 같은 직접 소유한 휴대폰과, Lusor가 대신 운영하는 클라우드 휴대폰인 Lusor Phone입니다.
+Lusor는 AI 에이전트를 위한 스텔스 모바일 인프라입니다. 실제 디바이스 지문, VM 흔적 없음, 영구 로그인된 휴대폰 프로필, 기본 제공 주거용 및 모바일 프록시(Lusor Internet)를 갖춘 실제 iOS 및 Android 휴대폰에서 에이전트, `phone.*` 스크립트, 결정적 워크플로를 실행합니다. `/v1/web/*`로 동기식 공개 탐색을 시작한 다음, 로그인된 앱이나 쓰기 동작이 필요할 때 페어링된 개인 휴대폰이나 호스팅 Cloud iPhone 또는 Cloud Android 휴대폰으로 작업을 이어갈 수 있습니다.
 
 ```mermaid
 flowchart LR
-  subgraph callers ["Your code or AI app"]
-    sdk["TypeScript and Python SDKs"]
+  subgraph callers ["코드 또는 AI 앱"]
+    sdk["TypeScript 및 Python SDK"]
     rest["REST API\napi.lusor.ai"]
     cli["CLI\nphone-cli / npx lusor-ai"]
     mcp["MCP (mcp.lusor.ai)\nChatGPT, Claude, Cursor, Codex, Pi"]
@@ -16,56 +16,50 @@ flowchart LR
 
   lusor["Lusor"]
 
-  subgraph phones ["Runs on a real phone"]
-    own["Your own iPhone or Android"]
-    cloud["Lusor Cloud Phone"]
+  subgraph infra ["실제 휴대폰 + 웹 API"]
+    web["웹 API\nPOST /v1/web/*"]
+    own["내 iPhone 또는 Android"]
+    cloud["Cloud iPhone 및 Cloud Android\n주거용·모바일 IP, SMS, Mail"]
   end
 
-  output["Structured output\nMarkdown, JSON\nScreenshots, recordings"]
+  output["구조화된 출력\nJSON, Markdown\n스크린샷, 녹화"]
 
   sdk --> lusor
   rest --> lusor
   cli --> lusor
   mcp --> lusor
+  lusor --> web
   lusor --> own
   lusor --> cloud
+  web --> output
   own --> output
   cloud --> output
 ```
 
-워크스페이스의 휴대폰, `phone-cli` 로컬 터미널 제어, 대화형 턴, 또는 AI 에이전트부터 시작하세요.
+Lusor 스택의 여섯 가지 핵심 구성 요소를 살펴보세요:
 
 <CardGroup cols={2}>
-  <Card title="클라우드 및 개인 휴대폰" icon="mobile" href="/ko/phones/overview">
-    직접 소유한 iPhone이나 Android 휴대폰을 연결하거나 전용 IP, GPS, SMS, Chrome over CDP를 갖춘 호스팅 Lusor Cloud Phone을 추가합니다.
+  <Card title="Cloud iPhone 및 Android" icon="mobile" href="/ko/phones/personal-vs-cloud">
+    격리된 Cloud iPhone(iOS 27)과 Cloud Android 휴대폰을 프로비저닝하거나 본인 소유의 iPhone 또는 Android 휴대폰을 무료로 페어링합니다.
   </Card>
-  <Card title="phone-cli 및 로컬" icon="terminal" href="/ko/core/phone-cli">
-    LLM 키 없이 터미널이나 stdio MCP로 실제 iOS 27+ iPhone, Android 휴대폰, 선택적 --cloud 휴대폰을 제어합니다.
+  <Card title="주거용 및 모바일 프록시" icon="globe" href="/ko/phones/internet-and-static-ip">
+    로테이팅 주거용 또는 모바일 IP를 선택하거나, 지원되는 Cloud Android 요금제에서 Persistent IP를 유지하거나, 자체 프록시를 연결합니다.
   </Card>
-  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
-    화면을 열고 phone.* 코드, 자연어 프롬프트, 또는 직접 휴대폰 동작으로 단계를 실행합니다.
+  <Card title="전화번호 및 Agent Mail" icon="envelope" href="/ko/phones/phone-numbers-and-email">
+    휴대폰과 에이전트 전반에서 워크스페이스 전화번호, 수신 SMS 메시지, Agent Mail 받은편지함을 읽습니다.
   </Card>
-  <Card title="에이전트 및 세션" icon="robot" href="/ko/core/agent">
-    자연어로 작업을 설명하거나 턴 기록과 녹화가 남는 영구 에이전트를 만듭니다.
+  <Card title="웹 API (/v1/web/*)" icon="globe" href="/ko/core/web-api">
+    1~5 크레딧과 휴대폰 분 0으로 10개 소스(AI Search 포함)에서 29개의 동기식 조회를 실행하고 실제 휴대폰으로 핸드오프합니다.
+  </Card>
+  <Card title="Interact 및 에이전트" icon="arrow-pointer" href="/ko/interact">
+    전체 세션 리플레이와 함께 phone.* 코드, 자연어 프롬프트, 직접 휴대폰 동작, 자율 다단계 에이전트를 실행합니다.
+  </Card>
+  <Card title="phone-cli 및 Kits" icon="terminal" href="/ko/core/phone-cli">
+    LLM 키 없이 로컬 iOS 27+ iPhone, Android 휴대폰, --cloud 휴대폰을 제어하거나 MIT Kits와 App Skills를 설치합니다.
   </Card>
 </CardGroup>
 
-공개 API가 없는 모바일 앱에서 구조화된 데이터가 필요하신가요? 앱 데이터 엔드포인트는 화면을 Markdown, 페이지 검증 JSON, 스크린샷으로 읽습니다.
-
-<CardGroup cols={2}>
-  <Card title="Scrape" icon="file-lines" href="/ko/core/scrape">
-    `app://` 주소를 알고 있는 화면 하나를 읽습니다.
-  </Card>
-  <Card title="Map" icon="sitemap" href="/ko/core/map">
-    Lusor가 이미 알고 있는 앱 내 주소를 나열합니다.
-  </Card>
-  <Card title="Crawl" icon="layer-group" href="/ko/core/crawl">
-    한 번의 호출로 앱의 여러 페이지를 읽습니다.
-  </Card>
-  <Card title="호출 선택" icon="signs-post" href="/ko/core/overview">
-    작업에 맞게 Interact, Agent, Scrape, Map, Crawl을 비교합니다.
-  </Card>
-</CardGroup>
+어떤 엔드포인트를 쓸지 고민되시나요? [호출 선택하기](/ko/core/overview)에서 `/v1/web/*`, [Interact](/ko/interact), [Agent](/ko/core/agent), [Kits 및 App Skills](/ko/core/kits-and-app-skills), 직접 화면 읽기([Scrape](/ko/core/scrape), [Map](/ko/core/map), [Crawl](/ko/core/crawl))를 비교하세요.
 
 ## `phone-cli`로 터미널에서 휴대폰 제어하기
 
@@ -83,7 +77,7 @@ phone snapshot
 
 ## Android Chrome에서 Playwright 사용
 
-**폰** 섹션에서 CDP를 통해 실제 Android 휴대폰의 Chrome에 Playwright 또는 Puppeteer를 연결합니다. [Android Chrome에서 Playwright 사용](/ko/playwright)과 [CDP를 통한 Chrome](/ko/phones/browser-cdp)을 참고하세요.
+**클라우드 및 개인 폰** 섹션에서 CDP를 통해 실제 Android 휴대폰의 Chrome에 Playwright 또는 Puppeteer를 연결합니다. [Android Chrome에서 Playwright 사용](/ko/playwright)과 [CDP를 통한 Chrome](/ko/phones/browser-cdp)을 참고하세요.
 
 ## 첫 번째 요청
 
@@ -134,19 +128,48 @@ for (const phone of phones) console.log(phone.id, phone.name, phone.connected);
 npm install @lusor/sdk
 ```
 
-각 작업 엔드포인트는 하나의 메서드입니다. `interact`, `agent`, `scrape`, `crawl`은 작업을 시작하고 결과를 기다리며, `map`은 즉시 응답합니다. `lusor.device(id)`는 휴대폰 하나에 대한 핸들이고, `lusor.session(id)`는 실행 하나에 대한 핸들입니다.
+`lusor.web.*`는 휴대폰 분을 점유하지 않고 동기식 `/v1/web/*` 조회를 실행합니다. `interact`, `agent`, `scrape`, `crawl`은 휴대폰에서 작업을 시작하고 결과를 기다리며, `map`은 즉시 응답합니다. `lusor.device(id)`는 휴대폰 하나에 대한 핸들이고, `lusor.session(id)`는 실행 하나에 대한 핸들입니다.
 
 <CodeGroup>
 
-```ts Agent
+```ts Web API
 import { LusorClient } from "@lusor/sdk";
 
 const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
 
+const apps = await lusor.web.appStore.search({ query: "podcast", limit: 5 });
+console.log(apps.creditsUsed, apps.data.apps[0]?.appUrl);
+```
+
+```ts Interact
+const turn = await lusor.interact("app://settings", {
+  code: 'await phone.tap({ text: "General" });',
+  formats: ["markdown"],
+});
+const next = await lusor.interact(turn.id, { prompt: "Open About and read the model name." });
+console.log(next.output);
+```
+
+```ts Agent
 const task = await lusor.agent({
   prompt: "Open Settings and tell me which software version this phone runs.",
 });
 console.log(task.data, task.recordingUrl);
+```
+
+```ts Phone
+const turn = await lusor.interact({
+  device: deviceId,
+  direct: [{ type: "home" }, { type: "screenshot" }],
+});
+const { apps } = await lusor.device(deviceId).listApps();
+```
+
+```ts Session
+const { id } = await lusor.startAgent({ prompt: "Open Settings and tap About" });
+const run = lusor.session(id);
+const { status } = await run.status();
+console.log(status);
 ```
 
 ```ts Scrape
@@ -164,30 +187,6 @@ console.log(map.links);
 ```ts Crawl
 const general = await lusor.crawl("app://settings/general", { limit: 30, maxDiscoveryDepth: 1 });
 for (const page of general.data) console.log(page.metadata.url, page.markdown);
-```
-
-```ts Interact
-const turn = await lusor.interact("app://settings", {
-  code: 'await phone.tap({ text: "General" });',
-  formats: ["markdown"],
-});
-const next = await lusor.interact(turn.id, { prompt: "Open About and read the model name." });
-console.log(next.output);
-```
-
-```ts Phone
-const turn = await lusor.interact({
-  device: deviceId,
-  direct: [{ type: "home" }, { type: "screenshot" }],
-});
-const { apps } = await lusor.device(deviceId).listApps();
-```
-
-```ts Session
-const { id } = await lusor.startAgent({ prompt: "Open Settings and tap About" });
-const run = lusor.session(id);
-const { status } = await run.status();
-console.log(status);
 ```
 
 </CodeGroup>
@@ -210,11 +209,11 @@ https://api.lusor.ai
   <Card title="phone-cli" icon="terminal" href="/ko/core/phone-cli">
     npm install -g phone-cli로 실제 iOS 27+ iPhone, Android 휴대폰, 선택적 --cloud 휴대폰을 LLM 키 없이 제어하는 플랫 CLI 및 stdio MCP.
   </Card>
-  <Card title="로컬 CLI" icon="terminal" href="/ko/core/local-cli">
-    npx lusor-ai로 로컬 Android 휴대폰과 iPhone을 조작하거나, --cloud를 추가해 Lusor Cloud를 사용합니다.
-  </Card>
   <Card title="Kits 및 App Skills" icon="box-open" href="/ko/core/kits-and-app-skills">
     npx skills add lusor-ai/lusor로 App Skills를 설치하고 다섯 개의 MIT Kit을 실행합니다.
+  </Card>
+  <Card title="로컬 CLI" icon="terminal" href="/ko/core/local-cli">
+    npx lusor-ai로 로컬 Android 휴대폰과 iPhone을 조작하거나, --cloud를 추가해 Lusor Cloud를 사용합니다.
   </Card>
   <Card title="Pi 기반" icon="microchip" href="/ko/core/built-on-pi">
     Pi 확장, codemode, InteractEngine, 세대별 스냅샷 참조가 동작하는 방식입니다.
@@ -226,7 +225,7 @@ https://api.lusor.ai
     런타임 가드, Vault 비밀 격리, maxCredits 지출 상한, awaiting_human 게이트입니다.
   </Card>
   <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
-    Lusor의 원격 MCP 서버를 20개의 AI 앱, 코딩 에이전트, 프레임워크에 추가합니다.
+    Lusor의 원격 MCP 서버를 AI 앱, 코딩 에이전트, 프레임워크에 추가합니다.
   </Card>
 </CardGroup>
 
@@ -236,11 +235,11 @@ https://api.lusor.ai
   <Card title="시작하기" icon="rocket" href="/ko/quickstart">
     API 키를 만들고, 첫 번째 작업을 보내고, 핵심 개념을 배웁니다.
   </Card>
-  <Card title="폰" icon="mobile" href="/ko/phones/overview">
-    개인 휴대폰과 Lusor Cloud Phone, 라이브 뷰, 프록시, SMS, Chrome over CDP를 관리합니다.
+  <Card title="클라우드 및 개인 폰" icon="mobile" href="/ko/phones/overview">
+    Cloud iPhone, Cloud Android 휴대폰, 개인 휴대폰, 주거용 및 모바일 프록시, SMS, Agent Mail, Chrome over CDP를 관리합니다.
   </Card>
-  <Card title="phone-cli 및 로컬" icon="terminal" href="/ko/core/phone-cli">
-    터미널에서 실제 휴대폰을 제어하고, 로컬 CLI 명령을 실행하며, App Skills를 설치합니다.
+  <Card title="phone-cli, Kits 및 로컬" icon="terminal" href="/ko/core/phone-cli">
+    터미널에서 실제 휴대폰을 제어하고, 로컬 CLI 명령을 실행하며, MIT Kits와 App Skills를 설치합니다.
   </Card>
   <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
     연결된 휴대폰에서 프롬프트, phone.* 코드, 직접 휴대폰 동작 턴을 실행합니다.
@@ -248,8 +247,8 @@ https://api.lusor.ai
   <Card title="에이전트 및 세션" icon="robot" href="/ko/agents/create-an-agent">
     단발성 에이전트 작업을 실행하고, 영구 에이전트를 만들고, 세션을 추적하며, 웹훅을 처리합니다.
   </Card>
-  <Card title="앱 데이터" icon="table-list" href="/ko/core/overview">
-    모바일 앱을 스크래핑, 매핑, 크롤링해 Markdown, 페이지 검증 JSON, 스크린샷을 얻습니다.
+  <Card title="웹 API 및 화면 읽기" icon="globe" href="/ko/core/web-api">
+    29개의 동기식 /v1/web/* 조회를 호출하거나 Scrape, Map, Crawl로 앱 화면을 직접 읽습니다.
   </Card>
   <Card title="결제 및 한도" icon="credit-card" href="/ko/billing/credits-and-minutes">
     크레딧, Lusor Phone 분, 속도 제한입니다.

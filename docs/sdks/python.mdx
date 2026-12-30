@@ -1,9 +1,9 @@
 ---
 title: "Python SDK"
-description: "Install the lusor Python package, authenticate, call Lusor Core, manage a phone with lusor.device(id), follow a run with lusor.session(id), and handle errors and timeouts."
+description: "Install the lusor Python package, authenticate, call client.web.*, Interact, Scrape, Map, Crawl, and Agent, manage phones and sessions, and handle errors."
 ---
 
-`lusor` is the Python client for the Lusor API. It covers every endpoint in the [API reference](/api-reference/introduction) with typed requests and responses, and adds methods that start a Lusor Core task and wait for its result. Field names, statuses and errors match the [TypeScript SDK](/sdks/typescript), in snake case.
+`lusor` is the Python client for the Lusor API. It covers every endpoint in the [API reference](/api-reference/introduction) with typed requests and responses, exposes synchronous [Web API](/core/web-api) lookups under `lusor.web.*`, and adds methods that start a phone task (`interact`, `scrape`, `crawl`, `agent`) and wait for its result. Field names, statuses and errors match the [TypeScript SDK](/sdks/typescript), in snake case.
 
 ## Install
 
@@ -37,11 +37,19 @@ lusor = Lusor(api_key=os.environ["LUSOR_API_KEY"])
 
 An API key belongs to one workspace, so `workspace_id` is optional wherever it appears. The client sends the key on each request and keeps it nowhere else: no `repr`, pickle or copy of the client or its handles contains it, and no error carries it.
 
-## Lusor Core
+<div id="lusor-core" />
 
-Each [Lusor Core](/core/overview) call is one method. `interact`, `scrape`, `crawl` and `agent` start a task and wait for its result. `map` answers at once.
+## Web lookups and phone calls
+
+`lusor.web.*` runs synchronous `/v1/web/*` lookups across 10 sources with 0 phone minutes held (see [Web API](/core/web-api)). For phone work, each [core call](/core/overview) is one method: `interact`, `scrape`, `crawl`, and `agent` start a task on a phone and wait for its result, while `map` lists known `app://` addresses at once without opening the app.
 
 <CodeGroup>
+
+```python Web API
+videos = lusor.web.tiktok.search(query="ai agents", limit=5)
+answer = lusor.web.ai_search.google(query="best mobile agent tools")
+print(videos.data, answer.data)
+```
 
 ```python Interact
 task_id, turn = lusor.interact(

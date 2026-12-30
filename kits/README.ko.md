@@ -22,6 +22,10 @@
 | [`airbnb-stay-finder`](airbnb-stay-finder/SKILL.ko.md) | `read` | 읽기 전용. 명시적 요청 없이는 예약하거나 호스트에게 메시지를 보내지 않음 | 1박 상한가 이하의 순위별 숙소 목록, 표시 총액 및 1박 가격 |
 | [`tiktok-video-research`](tiktok-video-research/SKILL.ko.md) | `read` | 읽기 전용. 명시적 요청 없이는 좋아요, 댓글, 팔로우를 하지 않음 | 크리에이터 표시 이름, 캡션, 반응 수치, 광고 여부, 구조화된 핵심 요약 |
 | [`social-trend-to-mobile-action`](social-trend-to-mobile-action/SKILL.ko.md) | `read`, `act` | 읽기 전용 프로필 조회. 명시적 요청 없이는 구독, 팔로우, 좋아요, 댓글, DM을 하지 않음 | 순위가 매겨진 `/v1/search` 영상 탐색, 최상위 크리에이터 선택, 네이티브 채널/프로필 정보 (`writeActionExecuted: false`) |
+| [`ai-search-visibility`](ai-search-visibility/SKILL.ko.md) | `read` | 읽기 전용. 로그인, 게시, 구매를 하지 않으며 로그인 벽이나 CAPTCHA를 돌파하려 시도하지 않음 (`login_required` / `blocked`) | 엔진별 모바일 AI 검색 브랜드 언급 여부, 순위, 답변 요약, 인용 URL, 언급된 브랜드 목록 |
+| [`ebay-cross-border-listings`](ebay-cross-border-listings/SKILL.ko.md) | `read` | 읽기 전용. 로그인, 입찰, 구매, 장바구니 담기, 판매자 메시지 전송을 하지 않음 | 해외 eBay 매물의 제목, 가격, ISO 통화, 배송비, 상태, 판매자 위치, 구매 방식 |
+| [`instagram-trial-reels`](instagram-trial-reels/SKILL.ko.md) | `read`, `act` | 공유 또는 게시 전 필수 멈춤 (`published: false`). 로그아웃 상태에서는 `login_required` 반환 | 주제별 참고 릴스 조사, Trial Reels 토글 확인, 초안 캡션, 게시 멈춤 상태 |
+| [`whatsapp-business-crm`](whatsapp-business-crm/SKILL.ko.md) | `read`, `act` | 메시지 발송 전 사람 검토 필수 (`messagesSent: 0`). 미설치 또는 로그아웃 시 `app_not_installed` / `login_required` 반환 | 미확인 고객 대화 분류, 의도와 우선순위 태그, 에스컬레이션 여부, 후속 답변 초안 |
 | [`authenticated-purchase`](authenticated-purchase/SKILL.ko.md) | `read`, `act`, `transact` | 주문 전 사용자 승인 (`awaiting_human`)에서 멈춤. Vault 비밀 값은 모델에 전달되지 않음 | 영수증 요약, 상품 가격, 세금, 총액, 승인 상태, 녹화 참조 |
 
 ## 스킬 설치하기

@@ -10,5 +10,6 @@ export const DataReadSource = {
     X: "x",
     Instagram: "instagram",
     Amazon: "amazon",
+    AiSearch: "ai_search",
 } as const;
 export type DataReadSource = (typeof DataReadSource)[keyof typeof DataReadSource];

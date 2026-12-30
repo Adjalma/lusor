@@ -3,9 +3,9 @@ title: "Map"
 description: "List the screens Lusor already knows in a phone app, as app:// addresses you can scrape."
 ---
 
-Map lists an app's known screens as `app://` addresses that [Scrape](/core/scrape) can follow. It answers at once: it reads what your workspace's earlier runs recorded, plus a base map Lusor ships. It never opens the app, holds no phone and runs no model.
+Map lists an app's known screens as `app://` addresses that [Scrape](/core/scrape) can follow. It answers at once from your workspace map and a base map Lusor ships. It never opens the app, holds no phone, and runs no model.
 
-Use it to find the addresses in an app, then scrape the ones you need.
+Use it to find known addresses in an app, then scrape the ones you need. Hosted [Crawl](/core/crawl) runs read screens and record routes into your workspace map ([Scrape](/core/scrape), [Interact](/interact), and [Agent](/core/agent) runs also contribute). Local crawls and video feed crawls do not update the workspace map, and [`phone walk`](/core/phone-cli) builds a separate local map file on your computer.
 
 ## Map an app
 
@@ -64,7 +64,7 @@ Map is not a task. There is no id to read later and nothing to poll: the respons
 
 ## Where the links come from
 
-Links come from your workspace's own runs and from a base map Lusor ships, for the platform of your phones. See [Coverage](/core/map/coverage).
+Links come from your workspace's hosted runs ([Crawl](/core/crawl), [Scrape](/core/scrape), [Interact](/interact), and [Agent](/core/agent)) and from a base map Lusor ships, scoped to the platform of your phones. Local crawls (`npx lusor-ai crawl`), video feed crawls, and `phone walk` (which writes a separate local `app-map.json` file) do not populate the hosted workspace map. See [Coverage](/core/map/coverage).
 
 ## Options
 

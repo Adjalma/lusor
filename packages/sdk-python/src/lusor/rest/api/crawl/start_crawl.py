@@ -127,7 +127,8 @@ def sync_detailed(
     its first screen has a tab bar, the crawl also opens each tab
     and reads its page, before the start page's rows, then the
     pages each tab's rows open. Each page is stored as soon as it is
-    read. The task is a
+    read. A hosted screen crawl also records discovered screens and
+    named steps into the workspace map (`POST /v1/map`). The task is a
     session: the id is the session id, so `GET /v1/crawl/{id}` answers
     its status and pages.
 
@@ -215,7 +216,8 @@ def sync(
     its first screen has a tab bar, the crawl also opens each tab
     and reads its page, before the start page's rows, then the
     pages each tab's rows open. Each page is stored as soon as it is
-    read. The task is a
+    read. A hosted screen crawl also records discovered screens and
+    named steps into the workspace map (`POST /v1/map`). The task is a
     session: the id is the session id, so `GET /v1/crawl/{id}` answers
     its status and pages.
 
@@ -298,7 +300,8 @@ async def asyncio_detailed(
     its first screen has a tab bar, the crawl also opens each tab
     and reads its page, before the start page's rows, then the
     pages each tab's rows open. Each page is stored as soon as it is
-    read. The task is a
+    read. A hosted screen crawl also records discovered screens and
+    named steps into the workspace map (`POST /v1/map`). The task is a
     session: the id is the session id, so `GET /v1/crawl/{id}` answers
     its status and pages.
 
@@ -384,7 +387,8 @@ async def asyncio(
     its first screen has a tab bar, the crawl also opens each tab
     and reads its page, before the start page's rows, then the
     pages each tab's rows open. Each page is stored as soon as it is
-    read. The task is a
+    read. A hosted screen crawl also records discovered screens and
+    named steps into the workspace map (`POST /v1/map`). The task is a
     session: the id is the session id, so `GET /v1/crawl/{id}` answers
     its status and pages.
 

@@ -3,9 +3,9 @@ title: "맵"
 description: "휴대폰 앱에서 Lusor가 이미 알고 있는 화면을 스크레이프할 수 있는 app:// 주소로 나열합니다."
 ---
 
-맵은 앱의 알려진 화면을 [Scrape](/ko/core/scrape)가 따라갈 수 있는 `app://` 주소로 나열합니다. 즉시 응답합니다. 워크스페이스의 이전 실행이 기록한 내용과 Lusor가 제공하는 기본 맵을 읽습니다. 앱을 열지 않고, 휴대폰을 점유하지 않으며, 모델을 실행하지 않습니다.
+맵은 앱의 알려진 화면을 [Scrape](/ko/core/scrape)가 따라갈 수 있는 `app://` 주소로 나열합니다. 워크스페이스 맵과 Lusor가 제공하는 기본 맵에서 즉시 응답합니다. 앱을 열지 않고, 휴대폰을 점유하지 않으며, 모델을 실행하지 않습니다.
 
-앱 안의 주소를 찾은 다음, 필요한 주소를 스크레이프할 때 사용합니다.
+앱 안의 알려진 주소를 찾은 다음, 필요한 주소를 스크레이프할 때 사용합니다. 호스팅 [Crawl](/ko/core/crawl) 실행은 화면을 읽고 경로를 워크스페이스 맵에 기록합니다([Scrape](/ko/core/scrape), [Interact](/ko/interact), [Agent](/ko/core/agent) 실행도 함께 기여합니다). 로컬 크롤링과 비디오 피드 크롤링은 워크스페이스 맵을 업데이트하지 않으며, [`phone walk`](/ko/core/phone-cli)는 컴퓨터에 별도의 로컬 맵 파일을 생성합니다.
 
 ## 앱 맵 만들기
 
@@ -64,7 +64,7 @@ if (first) {
 
 ## 링크의 출처
 
-링크는 워크스페이스 자체 실행과 Lusor가 제공하는 기본 맵에서 오며, 휴대폰의 플랫폼에 맞춰집니다. [Coverage](/ko/core/map/coverage)를 참고하세요.
+링크는 워크스페이스의 호스팅 실행([Crawl](/ko/core/crawl), [Scrape](/ko/core/scrape), [Interact](/ko/interact), [Agent](/ko/core/agent))과 Lusor가 제공하는 기본 맵에서 오며, 휴대폰의 플랫폼에 맞춰집니다. 로컬 크롤링(`npx lusor-ai crawl`), 비디오 피드 크롤링, 그리고 별도의 로컬 `app-map.json` 파일을 쓰는 `phone walk`는 호스팅 워크스페이스 맵을 채우지 않습니다. [Coverage](/ko/core/map/coverage)를 참고하세요.
 
 ## 옵션
 

@@ -1,9 +1,9 @@
 ---
 title: "TypeScript SDK"
-description: "Install @lusor/sdk, authenticate, call Lusor Core, manage a phone with lusor.device(id), follow a run with lusor.session(id), and handle errors and timeouts."
+description: "Install @lusor/sdk, authenticate, call client.web.*, Interact, Scrape, Map, Crawl, and Agent, manage phones and sessions, and handle errors."
 ---
 
-`@lusor/sdk` is the TypeScript client for the Lusor API. It covers every endpoint in the [API reference](/api-reference/introduction) with typed requests and responses, and adds methods that start a Lusor Core task and wait for its result.
+`@lusor/sdk` is the TypeScript client for the Lusor API. It covers every endpoint in the [API reference](/api-reference/introduction) with typed requests and responses, exposes synchronous [Web API](/core/web-api) lookups under `lusor.web.*`, and adds methods that start a phone task (`interact`, `scrape`, `crawl`, `agent`) and wait for its result.
 
 ## Install
 
@@ -25,11 +25,19 @@ const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
 
 The client is also the package's default export, so `import Lusor from "@lusor/sdk"` gives the same class. An API key belongs to one workspace, so `workspaceId` is optional wherever it appears.
 
-## Lusor Core
+<div id="lusor-core" />
 
-Each [Lusor Core](/core/overview) call is one method. `interact`, `scrape`, `crawl` and `agent` start a task and wait for its result. `map` answers at once.
+## Web lookups and phone calls
+
+`lusor.web.*` runs synchronous `/v1/web/*` lookups across 10 sources with 0 phone minutes held (see [Web API](/core/web-api)). For phone work, each [core call](/core/overview) is one method: `interact`, `scrape`, `crawl`, and `agent` start a task on a phone and wait for its result, while `map` lists known `app://` addresses at once without opening the app.
 
 <CodeGroup>
+
+```ts Web API
+const videos = await lusor.web.tiktok.search({ query: "ai agents", limit: 5 });
+const answer = await lusor.web.aiSearch.google({ query: "best mobile agent tools" });
+console.log(videos.data.videos[0]?.webUrl, answer.data);
+```
 
 ```ts Interact
 const turn = await lusor.interact("app://settings", {

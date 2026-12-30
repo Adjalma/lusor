@@ -1,0 +1,282 @@
+---
+title: "Web API"
+icon: "globe"
+description: "Synchronous POST /v1/web/* lookups across 10 sources (29 endpoints, 1 to 5 credits, 0 phone minutes), with handoff to real phones."
+---
+
+The Lusor Web API (`POST /v1/web/*`, `client.web.*`) runs synchronous public lookups across 10 sources without holding a phone session or billing Lusor Phone minutes. Start workflows on `/v1/web/*` for fast structured discovery at 1 to 5 credits per call, then hand `appUrl` or `webUrl` to a real iPhone or Android phone via [Interact](/interact) or [Scrape](/core/scrape), or include it in an [Agent](/core/agent) prompt when the task needs a signed-in app or a write action.
+
+- **0 phone sessions and 0 phone minutes.** Every `/v1/web/*` call returns synchronously in one HTTP response.
+- **29 endpoints across 10 sources.** AI Search (6), Apple App Store (4), Google Play Store (3), Google Maps (1), Google Shopping (1), YouTube (5), TikTok (3), X (1), Instagram (1), and Amazon (4).
+- **Four credit tiers.** 1 credit for 14 fast HTTP endpoints, 2 credits for 3 extended HTTP endpoints, 3 credits for 6 AI Search endpoints, and 5 credits for 6 stealth mobile browser endpoints.
+- **Fail-closed billing.** Definitive refusals and upstream failures (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0 credits.
+
+## Credit tiers and routing
+
+| Tier | Credits | Endpoints | Execution |
+| --- | --- | --- | --- |
+| Fast HTTP (`tier1_http`) | 1 credit | 14 endpoints: App Store (4), Play Store (3), Google Maps (1), YouTube search/video/channel/comments (4), TikTok profile/video (2) | Stateless HTTP read. No phone held. |
+| Extended HTTP (`tier1_http`) | 2 credits | 3 endpoints: YouTube transcript (1), Amazon product (1), Amazon search (1) | Stateless HTTP read. If Amazon returns `503 tier2_required` (0 credits), retry on the stealth Amazon endpoint. |
+| AI Search (`tier2_stealth_cdp`) | 3 credits | 6 endpoints: Google AI Mode/Overviews, Bing Copilot, ChatGPT, Perplexity, Claude, Gemini | Managed mobile browser session returning answer text, cited URLs, and mentioned brands. Accepts `platform` and `fresh`. |
+| Stealth mobile browser (`tier2_stealth_cdp`) | 5 credits | 6 endpoints: Google Shopping search (1), TikTok search (1), X profile (1), Instagram profile (1), Amazon stealth product (1), Amazon stealth search (1) | Managed mobile browser session. Accepts `platform: "auto" \| "ios" \| "android"` (default `"auto"`). |
+
+### Mobile browser `platform` routing
+
+All 12 `tier2_stealth_cdp` endpoints (6 AI Search at 3 credits and 6 stealth mobile browser lookups at 5 credits) accept an optional `platform` field:
+
+- `"auto"` (default): routes to an idle Cloud iPhone Mobile Safari session first and overflows concurrently to Cloud Android when iPhone slots are busy.
+- `"ios"`: routes to Cloud iPhone Mobile Safari.
+- `"android"`: routes to Cloud Android Chrome.
+
+The response envelope includes `platform` (`"ios"` or `"android"`) showing which mobile browser platform served the read, alongside optional `warnings`.
+
+## All 29 endpoints
+
+Every endpoint accepts `POST` with `X-Api-Key: $LUSOR_API_KEY` and an optional `Idempotency-Key` header. A workspace API key is bound to its own workspace when created, so omit `workspaceId` (naming another workspace returns `404`); `workspaceId` is only needed for multi-workspace user session credentials.
+
+In the TypeScript SDK (`@lusor/sdk`), every endpoint lives under `lusor.web.*`. In the Python SDK (`lusor`), the same namespaces use snake case (`lusor.web.ai_search.*`, `lusor.web.app_store.*`, `lusor.web.play_store.*`, `lusor.web.google_maps.*`, `lusor.web.google_shopping.*`, `lusor.web.youtube.*`, `lusor.web.tiktok.*`, `lusor.web.x.*`, `lusor.web.instagram.*`, `lusor.web.amazon.*`).
+
+### AI Search (6 endpoints, 3 credits)
+
+All 6 AI Search endpoints return structured answer text, cited URLs, and mentioned brands, with a 5-minute cache TTL (pass `fresh: true` to bypass cache). `claude` and `gemini` (and `perplexity` when anonymous access is gated) require a dedicated signed-in mobile browser profile and fail closed with `503 tier2_required` at 0 credits when unavailable.
+
+| Endpoint | TypeScript / Python SDK | Credits | Cache TTL | Key inputs |
+| --- | --- | --- | --- | --- |
+| `POST /v1/web/ai-search/google` | `lusor.web.aiSearch.google` / `lusor.web.ai_search.google` | 3 | 5 min | `query` (required), `mode` (`"ai_mode"` or `"ai_overview"`), `country`, `lang`, `platform`, `fresh`, `brands` |
+| `POST /v1/web/ai-search/bing-copilot` | `lusor.web.aiSearch.bingCopilot` / `lusor.web.ai_search.bing_copilot` | 3 | 5 min | `query` (required), `country`, `lang`, `platform`, `fresh`, `brands` |
+| `POST /v1/web/ai-search/chatgpt` | `lusor.web.aiSearch.chatgpt` / `lusor.web.ai_search.chatgpt` | 3 | 5 min | `query` (required), `platform`, `fresh`, `brands` |
+| `POST /v1/web/ai-search/perplexity` | `lusor.web.aiSearch.perplexity` / `lusor.web.ai_search.perplexity` | 3 | 5 min | `query` (required), `platform`, `fresh`, `brands` |
+| `POST /v1/web/ai-search/claude` | `lusor.web.aiSearch.claude` / `lusor.web.ai_search.claude` | 3 | 5 min | `query` (required), `platform`, `fresh`, `brands` |
+| `POST /v1/web/ai-search/gemini` | `lusor.web.aiSearch.gemini` / `lusor.web.ai_search.gemini` | 3 | 5 min | `query` (required), `platform`, `fresh`, `brands` |
+
+### Apple App Store (4 endpoints)
+
+| Endpoint | SDK method | Credits | Cache TTL | Key inputs |
+| --- | --- | --- | --- | --- |
+| `POST /v1/web/app-store/search` | `lusor.web.appStore.search` | 1 | 10 min | `query` (required), `country`, `limit` |
+| `POST /v1/web/app-store/app` | `lusor.web.appStore.app` | 1 | 15 min | `appId` or `bundleId` (one required), `country` |
+| `POST /v1/web/app-store/charts` | `lusor.web.appStore.charts` | 1 | 10 min | `chart`, `country`, `limit` |
+| `POST /v1/web/app-store/reviews` | `lusor.web.appStore.reviews` | 1 | 10 min | `appId` or `bundleId` (one required), `country`, `sort`, `page`, `rating`, `limit` |
+
+### Google Play Store (3 endpoints)
+
+| Endpoint | SDK method | Credits | Cache TTL | Key inputs |
+| --- | --- | --- | --- | --- |
+| `POST /v1/web/play-store/search` | `lusor.web.playStore.search` | 1 | 10 min | `query` (required), `country`, `lang`, `limit` |
+| `POST /v1/web/play-store/app` | `lusor.web.playStore.app` | 1 | 15 min | `packageId` (required), `country`, `lang` |
+| `POST /v1/web/play-store/reviews` | `lusor.web.playStore.reviews` | 1 | 10 min | `packageId` (required), `country`, `lang`, `sort`, `rating`, `limit`, `cursor` |
+
+### Google Maps and Google Shopping (2 endpoints)
+
+| Endpoint | SDK method | Credits | Cache TTL | Key inputs |
+| --- | --- | --- | --- | --- |
+| `POST /v1/web/google-maps/search` | `lusor.web.googleMaps.search` | 1 | 10 min | `query` (required), `location`, `lat`, `lng`, `zoomMeters`, `country`, `lang`, `limit` |
+| `POST /v1/web/google-shopping/search` | `lusor.web.googleShopping.search` | 5 | 5 min | `query` (required), `country`, `limit`, `platform` |
+
+### YouTube (5 endpoints)
+
+| Endpoint | SDK method | Credits | Cache TTL | Key inputs |
+| --- | --- | --- | --- | --- |
+| `POST /v1/web/youtube/search` | `lusor.web.youtube.search` | 1 | 5 min | `query` (required), `country`, `lang`, `limit` |
+| `POST /v1/web/youtube/video` | `lusor.web.youtube.video` | 1 | 15 min | `videoId` (required), `country`, `lang` |
+| `POST /v1/web/youtube/channel` | `lusor.web.youtube.channel` | 1 | 15 min | `channel` (required: `@handle`, channel ID, or URL) |
+| `POST /v1/web/youtube/comments` | `lusor.web.youtube.comments` | 1 | 5 min | `videoId` (required), `sort`, `limit`, `cursor` |
+| `POST /v1/web/youtube/transcript` | `lusor.web.youtube.transcript` | 2 | 15 min | `videoId` (required), `language`, `preferManual` |
+
+### TikTok, X, and Instagram (5 endpoints)
+
+| Endpoint | SDK method | Credits | Cache TTL | Key inputs |
+| --- | --- | --- | --- | --- |
+| `POST /v1/web/tiktok/profile` | `lusor.web.tiktok.profile` | 1 | 10 min | `handle` (required) |
+| `POST /v1/web/tiktok/video` | `lusor.web.tiktok.video` | 1 | 10 min | `url` or `videoId` (one required), `handle` |
+| `POST /v1/web/tiktok/search` | `lusor.web.tiktok.search` | 5 | 5 min | `query` (required), `limit`, `platform` |
+| `POST /v1/web/x/profile` | `lusor.web.x.profile` | 5 | 5 min | `handle` (required), `limit`, `platform` |
+| `POST /v1/web/instagram/profile` | `lusor.web.instagram.profile` | 5 | 10 min | `username` (required), `limit`, `platform` |
+
+### Amazon (4 endpoints)
+
+| Endpoint | SDK method | Credits | Cache TTL | Key inputs |
+| --- | --- | --- | --- | --- |
+| `POST /v1/web/amazon/product` | `lusor.web.amazon.product` | 2 | 5 min | `asin` (required: ASIN or product URL), `country` |
+| `POST /v1/web/amazon/search` | `lusor.web.amazon.search` | 2 | 5 min | `query` (required), `country`, `page`, `limit` |
+| `POST /v1/web/amazon/stealth-product` | `lusor.web.amazon.stealthProduct` | 5 | 5 min | `asin` (required: ASIN or product URL), `country`, `platform` |
+| `POST /v1/web/amazon/stealth-search` | `lusor.web.amazon.stealthSearch` | 5 | 5 min | `query` (required), `country`, `page`, `limit`, `platform` |
+
+## Response envelope, caching, and idempotency
+
+Every `200` response shares one envelope:
+
+```json
+{
+  "data": { "...": "..." },
+  "cached": false,
+  "tier": "tier2_stealth_cdp",
+  "source": "tiktok",
+  "fetchedAt": "2026-12-30T03:00:00Z",
+  "platform": "ios",
+  "creditsUsed": 5
+}
+```
+
+- **Short-lived caching (`cached: true`).** Answers are cached for 5 to 15 minutes depending on the endpoint. Cached reads return `cached: true` and the original `fetchedAt` timestamp. AI Search endpoints also accept `fresh: true` to bypass the 5-minute cache.
+- **24-hour `Idempotency-Key` deduplication.** Pass an `Idempotency-Key` header (1 to 255 visible ASCII characters, such as a UUID) on retries. Lusor stores the first committed response for 24 hours per workspace and operation. Repeating the same key with the same request on the same path replays that response with `Idempotent-Replayed: true` and charges 0 extra credits.
+- **Path-bound retries and conflict codes.** Keep in-flight retries on the original path: reusing the same `Idempotency-Key` with a different path prefix or a different payload returns `422 idempotency_key_reused` with 0 extra debit. A repeat while the first call is still running returns `409 idempotency_key_in_use`. If an earlier call never finished, Lusor returns `409 idempotency_outcome_unknown`. Never retry an unfinished paid operation with a new key. Invalid header syntax returns `400 invalid_idempotency_key`.
+- **Fail-closed billing.** `400`, `401`, `402 credits_exhausted`, `403`, `404 not_found`, `429 rate_limited`, `503 parse_error`, `503 tier2_required`, `503 upstream_unavailable`, and `503 idempotency_unavailable` charge 0 credits and do not consume your `Idempotency-Key`. On `500 db_error` or a dropped connection, settlement outcome is unknown because the debit may have committed, so retry on the same path with the same `Idempotency-Key` to replay any committed response without double-charging.
+
+## REST, SDK, and Remote MCP
+
+Call the Web API through REST, `@lusor/sdk`, the Python `lusor` SDK, or the read-only Remote MCP server (`https://mcp.lusor.ai/search`).
+
+When using cURL, generate the `Idempotency-Key` once first, then run or repeat the request command with that saved key:
+
+<CodeGroup>
+
+```bash cURL (1. generate key once)
+export IDEMPOTENCY_KEY="$(uuidgen)"
+```
+
+```bash cURL (2. send or retry with the same key)
+curl -X POST https://api.lusor.ai/v1/web/tiktok/search \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $IDEMPOTENCY_KEY" \
+  -d '{
+    "query": "ai agents",
+    "limit": 10,
+    "platform": "auto"
+  }'
+```
+
+```ts TypeScript SDK
+import { randomUUID } from "node:crypto";
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+const idempotencyKey = randomUUID();
+
+async function runSearch() {
+  return lusor.web.tiktok.search({
+    "Idempotency-Key": idempotencyKey,
+    query: "ai agents",
+    limit: 10,
+    platform: "auto",
+  });
+}
+
+let result;
+try {
+  result = await runSearch();
+} catch {
+  result = await runSearch();
+}
+
+console.log(result.tier, result.platform, result.creditsUsed);
+for (const video of result.data.videos) {
+  console.log(video.webUrl, video.appUrl);
+}
+```
+
+```bash Claude Code (Remote MCP)
+claude mcp add --transport http lusor-search https://mcp.lusor.ai/search
+```
+
+</CodeGroup>
+
+Remote MCP at `https://mcp.lusor.ai/search` exposes five read-only tools across nine platforms (`lusor_app_store`, `lusor_play_store`, `lusor_youtube`, `lusor_social`, `lusor_commerce_places`). See [Claude (Lusor Search)](/connect/claude-search) for OAuth and API-key setup.
+
+## Web-to-Phone handoff (`webUrl` and `appUrl`)
+
+Web API records include `webUrl` and `appUrl` fields (App Store charts return `webUrl`; AI Search returns structured answer text and cited URLs). Use `/v1/web/*` to discover public items across 10 sources at 0 phone minutes, then continue on a real Cloud iPhone, Cloud Android, or paired personal phone only when you need signed-in app state, account context, or a write action.
+
+Choose the handoff link and phone platform to match the API contract:
+
+- **`app://<bundleId>` (`appUrl` on App Store and Play Store search):** Opens that app directly on the phone, not its store listing. The app must already be installed on the target phone; otherwise Lusor returns `app_not_installed`.
+- **`https://...` (`webUrl`):** Supported by `scrape(webUrl)` and `interact(webUrl, ...)` on **Android only**, where it opens in Chrome (or in a specific installed app via `app` on `scrape`). Sending an `http://` or `https://` address to an iPhone returns `400 unsupported_address`.
+- **Autonomous tasks (`agent`):** `lusor.agent({ prompt, device })` takes a `prompt`, not an address argument. Put the `webUrl` or app name in the `prompt`, and pass `device` when targeting a specific platform such as an iPhone for App Store flows.
+
+<CodeGroup>
+
+```ts Android webUrl handoff (Chrome)
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const search = await lusor.web.tiktok.search({
+  query: "ai agents",
+  limit: 5,
+  platform: "auto",
+});
+
+const topVideo = search.data.videos[0];
+if (topVideo) {
+  // Opens webUrl in Chrome on an Android phone (iPhone returns 400 unsupported_address)
+  const page = await lusor.scrape(topVideo.webUrl, {
+    device: process.env.LUSOR_ANDROID_DEVICE_ID!,
+    formats: ["markdown"],
+  });
+  console.log(page.markdown);
+}
+```
+
+```ts Installed app handoff (iPhone or Android)
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const search = await lusor.web.appStore.search({
+  query: "podcast",
+  country: "us",
+  limit: 5,
+});
+
+const topApp = search.data.apps[0];
+if (topApp) {
+  // Prerequisite: topApp.bundleId is already installed on the target phone;
+  // otherwise interact returns app_not_installed.
+  const turn = await lusor.interact(topApp.appUrl, {
+    device: process.env.LUSOR_IPHONE_DEVICE_ID!,
+    prompt: "Read the subscription tiers shown inside this app.",
+  });
+  console.log(turn.output);
+}
+```
+
+```ts iPhone App Store Agent prompt
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const search = await lusor.web.appStore.search({
+  query: "podcast",
+  country: "us",
+  limit: 5,
+});
+
+const topApp = search.data.apps[0];
+if (topApp) {
+  const answer = await lusor.agent({
+    device: process.env.LUSOR_IPHONE_DEVICE_ID!,
+    prompt: `Open the App Store, search for "${topApp.name}", and read its listed in-app purchase tiers.`,
+  });
+  console.log(answer.data);
+}
+```
+
+</CodeGroup>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Choose a Call" icon="signs-post" href="/core/overview">
+    Compare Web API, Interact, Agent, Kits, and screen reading (Scrape, Map, Crawl).
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference/web/search-apple-app-store-apps">
+    Inspect full request and response schemas for all 29 /v1/web/* endpoints.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/interact">
+    Continue from a Web API webUrl or appUrl onto a real iPhone or Android phone.
+  </Card>
+  <Card title="Remote MCP (Lusor Search)" icon="plug" href="/connect/claude-search">
+    Connect Claude and Claude Code to https://mcp.lusor.ai/search for read-only lookups.
+  </Card>
+</CardGroup>
