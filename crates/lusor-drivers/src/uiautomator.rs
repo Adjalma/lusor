@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 
-use lusor_format::{Bounds, NodeFlags, StructuredNode};
+use crate::interact::{InteractElement, RawScreen};
+use lusor_format::{format_elements, Bounds, FormatOptions, NodeFlags, StructuredNode};
 use serde::{Deserialize, Serialize};
 
 /// Screen dimensions in device pixels.
@@ -577,21 +578,57 @@ fn build_structured_node(
     }
 }
 
+// The closing tag bounds the whole subtree. An adjacent text node alone
+// cannot distinguish a child from a sibling or an omitted wrapper.
+fn recover_control_name(subtree: &mut [StructuredNode]) {
+    let [parent, child] = subtree else {
+        return;
+    };
+    if !parent.flags.clickable
+        || !parent.flags.enabled
+        || parent.text.is_some()
+        || parent.content_desc.is_some()
+        || !parent.class_name.starts_with("android.")
+        || parent.flags.password == Some(true)
+        || lusor_format::is_editable(parent)
+        || child.depth != parent.depth + 1
+        || child.bounds != parent.bounds
+        || child.flags.password == Some(true)
+        || child.flags.focused
+        || lusor_format::is_actionable(child)
+        || (child.flags.checked == Some(true) && parent.flags.checked != Some(true))
+        || (child.flags.selected == Some(true) && parent.flags.selected != Some(true))
+        || !matches!(
+            child.class_name.as_str(),
+            "android.widget.TextView" | "android.widget.ImageView"
+        )
+    {
+        return;
+    }
+    parent.text = child
+        .text
+        .as_ref()
+        .or(child.content_desc.as_ref())
+        .filter(|s| s.chars().any(|c| c != '\u{fffc}' && !c.is_whitespace()))
+        .cloned();
+}
+
 fn parse_uiautomator_internal(
     xml: &str,
     screen_input: Option<ScreenSize>,
     apply_rotation: bool,
     collect_nodes: bool,
     collect_packages: bool,
+    mut raw_elements: Option<&mut Vec<InteractElement>>,
 ) -> ParsedHierarchy {
     let mut rotation = 0u32;
     let mut saw_hierarchy = false;
     let mut screen = screen_input;
     let mut effective = screen.unwrap_or(ScreenSize::new(u32::MAX, u32::MAX));
 
-    let mut nodes = Vec::new();
-    let mut kept: Vec<bool> = Vec::new();
-    let mut depth: isize = -1;
+    let mut nodes: Vec<StructuredNode> = Vec::new();
+    // Keep omitted ancestors on the stack so a visible grandchild cannot become a child.
+    let mut parents: Vec<Option<usize>> = Vec::new();
     let mut counts: HashMap<String, usize> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut system_ui_count = 0usize;
@@ -637,48 +674,42 @@ fn parse_uiautomator_internal(
         }
 
         if token.closing {
-            depth -= 1;
+            if let (Some(Some(index)), Some(_)) = (parents.pop(), &raw_elements) {
+                recover_control_name(&mut nodes[index..]);
+            }
             continue;
         }
-        depth += 1;
 
         let attrs = RawNodeAttrs::parse(token.attrs_raw);
         let bounds = attrs
             .bounds
             .and_then(|raw| parse_bounds(&unescape_xml(raw)));
         let visible = bounds.map_or(0, |b| visibility_pct(b, effective));
-        let is_kept = bounds.is_some() && visible > 0;
-
-        if collect_nodes {
-            if let Ok(u_depth) = usize::try_from(depth) {
-                if u_depth >= kept.len() {
-                    kept.resize(u_depth + 1, false);
-                }
-                kept[u_depth] = is_kept;
-            }
-        }
-
+        let mut index = None;
         if let Some(bounds) = bounds.filter(|_| visible > 0) {
             if collect_packages {
                 record_package(attrs.package, &mut counts, &mut order, &mut system_ui_count);
             }
 
             if collect_nodes {
-                let u_depth = usize::try_from(depth).unwrap_or(0);
-                let parent_kept = u_depth > 0 && kept.get(u_depth - 1).copied().unwrap_or(false);
-                nodes.push(build_structured_node(
+                index = Some(nodes.len());
+                let node = build_structured_node(
                     nodes.len() + 1,
                     &attrs,
                     bounds,
-                    u_depth,
+                    parents.len(),
                     visible,
-                    parent_kept,
-                ));
+                    parents.last().is_some_and(Option::is_some),
+                );
+                if let Some(elements) = &mut raw_elements {
+                    elements.push(InteractElement::from_structured_node(&node));
+                }
+                nodes.push(node);
             }
         }
 
-        if token.self_closing {
-            depth -= 1;
+        if collect_nodes && !token.self_closing {
+            parents.push(index);
         }
     }
 
@@ -701,19 +732,35 @@ pub fn parse_uiautomator_hierarchy(
     xml: &str,
     physical_screen: Option<ScreenSize>,
 ) -> ParsedHierarchy {
-    parse_uiautomator_internal(xml, physical_screen, true, true, true)
+    parse_uiautomator_internal(xml, physical_screen, true, true, true, None)
+}
+
+/// Build one Android snapshot. Capture raw elements before naming wrappers
+/// in the display tree so selectors still match exactly the original nodes.
+#[must_use]
+pub fn parse_uiautomator_snapshot(xml: &str, physical_screen: Option<ScreenSize>) -> RawScreen {
+    let mut elements = Vec::new();
+    let parsed =
+        parse_uiautomator_internal(xml, physical_screen, true, true, true, Some(&mut elements));
+    let formatted = format_elements(&parsed.nodes, &FormatOptions::default());
+    RawScreen {
+        size: parsed.screen,
+        app: parsed.package_name,
+        elements,
+        formatted: Some(formatted.elements),
+    }
 }
 
 /// Infers the dominant visible Android package name from a `uiautomator` XML dump.
 #[must_use]
 pub fn uiautomator_package(xml: &str, screen: ScreenSize) -> Option<String> {
-    parse_uiautomator_internal(xml, Some(screen), false, false, true).package_name
+    parse_uiautomator_internal(xml, Some(screen), false, false, true, None).package_name
 }
 
 /// Parses an Android `uiautomator` XML hierarchy into visible [`StructuredNode`] items.
 #[must_use]
 pub fn parse_uiautomator_xml(xml: &str, screen: ScreenSize) -> Vec<StructuredNode> {
-    parse_uiautomator_internal(xml, Some(screen), false, true, false).nodes
+    parse_uiautomator_internal(xml, Some(screen), false, true, false, None).nodes
 }
 
 #[cfg(test)]
