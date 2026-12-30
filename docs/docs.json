@@ -1577,6 +1577,166 @@
       "destination": "/core/agent"
     },
     {
+      "source": "/ko/agent-runs",
+      "destination": "/ko/agents/send-a-turn"
+    },
+    {
+      "source": "/ko/devices",
+      "destination": "/ko/phones/overview"
+    },
+    {
+      "source": "/ko/direct-control",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/phones/direct-control",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/phones/chains-and-capture",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/app-data/interact",
+      "destination": "/ko/interact"
+    },
+    {
+      "source": "/ko/app-data/scrape",
+      "destination": "/ko/core/scrape"
+    },
+    {
+      "source": "/ko/app-data/map",
+      "destination": "/ko/core/map"
+    },
+    {
+      "source": "/ko/app-data/crawl",
+      "destination": "/ko/core/crawl"
+    },
+    {
+      "source": "/ko/app-data/agent",
+      "destination": "/ko/core/agent"
+    },
+    {
+      "source": "/api-reference/devices/get-device-ui-state",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/devices/get-fresh-device-screenshot-binary-png",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/clear-focused-field",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/force-stop-an-app",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/launch-an-app",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/press-a-key-on-device",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/press-back-key",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/press-home-key",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/press-recent-apps-key",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/run-a-chain-of-actions",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/swipe-gesture-on-device",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/tap-on-device",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/trigger-screenshot-capture-aware-verb",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/deviceverbs/type-text-into-focused-field",
+      "destination": "/interact/direct"
+    },
+    {
+      "source": "/api-reference/interact/open-an-address-and-work-on-its-screen",
+      "destination": "/api-reference/interact/start-a-task-on-a-phone-and-run-its-first-turn"
+    },
+    {
+      "source": "/ko/api-reference/devices/get-device-ui-state",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/devices/get-fresh-device-screenshot-binary-png",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/clear-focused-field",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/force-stop-an-app",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/launch-an-app",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/press-a-key-on-device",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/press-back-key",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/press-home-key",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/press-recent-apps-key",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/run-a-chain-of-actions",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/swipe-gesture-on-device",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/tap-on-device",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/trigger-screenshot-capture-aware-verb",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/deviceverbs/type-text-into-focused-field",
+      "destination": "/ko/interact/direct"
+    },
+    {
+      "source": "/ko/api-reference/interact/open-an-address-and-work-on-its-screen",
+      "destination": "/ko/api-reference/interact/start-a-task-on-a-phone-and-run-its-first-turn"
+    },
+    {
       "source": "/core/data-api",
       "destination": "/core/web-api"
     },
