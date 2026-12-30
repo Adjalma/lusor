@@ -4,6 +4,21 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.29 (2026-12-30)
+
+### Added
+
+- **MIT `--humanize` natural touch motion (`apps/android-engine`, `packages/local`, `packages/cli`, `apps/agent-service`, `apps/android-app`, `crates/lusor-drivers`).** Added opt-in natural touch motion (jittered taps, curved swipes, and paced typing, plus `swipe_catch` in `crates/lusor-drivers`) across the Android engine, `AndroidEngineDriver`, `lusor-local`, `lusor` CLI (`--humanize` or `LUSOR_HUMANIZE=1`), Android companion app, and Rust drivers. Local Android CLI runs use the local Android engine DEX (`apps/android-engine/out/classes.dex` or `LUSOR_ANDROID_ENGINE_DEX`) and fall back to standard `adb` input with a warning when unavailable.
+- **Native MIT Zapier integration app (`integrations/zapier`).** Added the Lusor Zapier Developer Platform app with workspace API-key authentication, dynamic phone selection, `Run Phone Task` (supporting `max_credits`, retry handling, raw task responses, and clear auth or pause errors), and `Get Phone Task Result` actions.
+
+### Changed
+
+- **Legacy documentation redirects and direct-turn migration guidance (`docs/`).** Added 40 HTTP 301 redirects in `docs/docs.json` for retired `/api-reference/deviceverbs/*`, `/api-reference/devices/*`, and legacy Korean routes, and added direct-turn migration notes in English and Korean `docs/interact/direct.mdx`.
+
+### Fixed
+
+- **Unnamed Android clickable wrapper labels in Rust drivers (`crates/lusor-drivers`).** Recovered display names for unnamed clickable Android containers from a single inert same-bounds direct `TextView` or `ImageView` child in `crates/lusor-drivers/src/uiautomator.rs` so interactive snapshots show readable labels instead of bare `view` entries. [lusor-ai/phone-cli#20](https://github.com/lusor-ai/phone-cli/pull/20) by [@r-scheele](https://github.com/r-scheele).
+
 ## 0.7.28 (2026-12-30)
 
 ### Breaking Changes

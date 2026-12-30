@@ -21,6 +21,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::adb::MAX_TEXT_CHARS;
+use crate::humanize::{
+    plan_host_swipe_catch, plan_humanized_swipe, plan_humanized_tap, plan_humanized_type,
+    HumanizeRng, SwipeCatchOpts, SwipeCatchOutcome,
+};
 use crate::uiautomator::ScreenSize;
 
 /// Axis-aligned bounding rectangle formatted as `[x, y, width, height]`.
@@ -424,6 +428,26 @@ pub trait InteractBackend {
     /// Returns a descriptive error string on driver failure.
     fn tap(&mut self, point: Point) -> Result<(), String>;
 
+    /// Taps `point` using natural touch motion (bounded jitter clamped inside `frame` and
+    /// `screen`, plus a natural contact hold duration).
+    ///
+    /// Defaults to host-side jitter planning dispatched through [`Self::tap`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a descriptive error string on driver failure.
+    fn tap_humanized(
+        &mut self,
+        point: Point,
+        frame: Option<Frame>,
+        screen: Option<ScreenSize>,
+    ) -> Result<Point, String> {
+        let mut rng = HumanizeRng::from_entropy();
+        let plan = plan_humanized_tap(point, frame, screen, &mut rng);
+        self.tap(plan.point)?;
+        Ok(plan.point)
+    }
+
     /// Checks whether bare untargeted typing is safe before sending text or invalidating
     /// the active snapshot.
     ///
@@ -444,6 +468,25 @@ pub trait InteractBackend {
     /// Returns a descriptive error string on driver failure.
     fn type_text(&mut self, text: &str, clear: bool) -> Result<(), String>;
 
+    /// Types text into the focused field with randomized per-chunk typing cadence.
+    ///
+    /// Defaults to host-side chunked [`Self::type_text`] calls with randomized pauses.
+    ///
+    /// # Errors
+    ///
+    /// Returns a descriptive error string on driver failure.
+    fn type_text_humanized(&mut self, text: &str, clear: bool) -> Result<(), String> {
+        let mut rng = HumanizeRng::from_entropy();
+        let steps = plan_humanized_type(text, &mut rng);
+        for (idx, step) in steps.iter().enumerate() {
+            if step.delay_before_ms > 0 {
+                thread::sleep(Duration::from_millis(u64::from(step.delay_before_ms)));
+            }
+            self.type_text(&step.chunk, clear && idx == 0)?;
+        }
+        Ok(())
+    }
+
     /// Sets a picker wheel value directly (used only on iOS `PickerWheel` targets).
     ///
     /// # Errors
@@ -457,6 +500,84 @@ pub trait InteractBackend {
     ///
     /// Returns a descriptive error string on driver failure.
     fn swipe(&mut self, start: Point, end: Point, duration_ms: u32) -> Result<(), String>;
+
+    /// Swipes from `start` to `end` over `duration_ms` with natural touch motion.
+    ///
+    /// Defaults to host-side quadratic Bezier planning dispatched through [`Self::swipe`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a descriptive error string on driver failure.
+    fn swipe_humanized(
+        &mut self,
+        start: Point,
+        end: Point,
+        duration_ms: u32,
+        screen: Option<ScreenSize>,
+    ) -> Result<(Point, Point, u32), String> {
+        let mut rng = HumanizeRng::from_entropy();
+        let plan = plan_humanized_swipe(start, end, duration_ms, screen, &mut rng);
+        self.swipe(plan.start, plan.end, plan.duration_ms)?;
+        Ok((plan.start, plan.end, plan.duration_ms))
+    }
+
+    /// Performs a guarded flick-catch gesture (flick from `start` to `end`, then catch-stop
+    /// momentum inside `screen` bounds).
+    ///
+    /// Defaults to host-side flick + delay + stationary catch hold.
+    ///
+    /// # Errors
+    ///
+    /// Returns a descriptive error string on invalid bounds or driver failure.
+    fn swipe_catch(
+        &mut self,
+        start: Point,
+        end: Point,
+        opts: SwipeCatchOpts,
+        screen: Option<ScreenSize>,
+        humanize: bool,
+    ) -> Result<SwipeCatchOutcome, String> {
+        let norm = opts.clamped();
+        let mut rng = HumanizeRng::from_entropy();
+        let (eff_start, eff_end, eff_dur) = if humanize {
+            let h = plan_humanized_swipe(start, end, norm.duration_ms, screen, &mut rng);
+            (h.start, h.end, h.duration_ms)
+        } else {
+            (start, end, norm.duration_ms)
+        };
+        let plan = plan_host_swipe_catch(
+            eff_start,
+            eff_end,
+            SwipeCatchOpts {
+                duration_ms: eff_dur,
+                ..norm
+            },
+            screen,
+        )?;
+        if humanize {
+            let _ = self.swipe_humanized(plan.start, plan.end, plan.duration_ms, screen)?;
+        } else {
+            self.swipe(plan.start, plan.end, plan.duration_ms)?;
+        }
+        if plan.catch_after_ms > 0 {
+            thread::sleep(Duration::from_millis(u64::from(plan.catch_after_ms)));
+        }
+        self.swipe(plan.catch_point, plan.catch_point, plan.catch_hold_ms)?;
+        Ok(SwipeCatchOutcome {
+            start: plan.start,
+            end: plan.end,
+            duration_ms: plan.duration_ms,
+            catch_after_ms: plan.catch_after_ms,
+            catch_hold_ms: plan.catch_hold_ms,
+            catch_back_px: norm.catch_back_px,
+            lift_ms: None,
+            catch_gap_ms: Some(i64::from(plan.catch_after_ms)),
+            late_ms: None,
+            catch_moved_px: Some(0.0),
+            skip_reason: None,
+            mode: "host-fallback".to_string(),
+        })
+    }
 
     /// Presses a named key or numeric keycode.
     ///
@@ -1129,6 +1250,25 @@ impl<B: InteractBackend> InteractEngine<B> {
         Ok(resolved)
     }
 
+    /// Resolves `target`, invalidates the active snapshot, and dispatches a natural jittered tap
+    /// clamped inside the resolved element frame and screen bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns target resolution errors (including [`InteractError::StaleRef`]) or driver errors.
+    pub fn tap_humanized(&mut self, target: &Target) -> Result<ResolvedTarget, InteractError> {
+        let mut resolved = self.resolve_target(target)?;
+        let screen = self.active_snapshot.as_ref().and_then(|s| s.size);
+        let frame = resolved.element.as_ref().map(|e| e.frame);
+        self.invalidate();
+        let actual = self
+            .backend
+            .tap_humanized(resolved.point, frame, screen)
+            .map_err(InteractError::Driver)?;
+        resolved.point = actual;
+        Ok(resolved)
+    }
+
     /// Fills `target` with `text`.
     ///
     /// Validates `text` (non-empty, no NUL bytes, within [`MAX_TEXT_CHARS`]) before resolving
@@ -1171,6 +1311,50 @@ impl<B: InteractBackend> InteractEngine<B> {
         Ok(FillDispatch::TapAndType { resolved })
     }
 
+    /// Fills `target` with `text` using natural tap jitter/hold and natural typing cadence.
+    ///
+    /// # Errors
+    ///
+    /// Returns validation, target resolution (including [`InteractError::StaleRef`]), or driver errors.
+    pub fn fill_humanized(
+        &mut self,
+        target: &Target,
+        text: &str,
+        clear: bool,
+    ) -> Result<FillDispatch, InteractError> {
+        validate_engine_text(text, "fill")?;
+        let mut resolved = self.resolve_target(target)?;
+        let screen = self.active_snapshot.as_ref().and_then(|s| s.size);
+        let frame = resolved.element.as_ref().map(|e| e.frame);
+        self.invalidate();
+
+        // INVARIANT: only iOS PickerWheel targets bypass tap and call set_value.
+        if self.backend.platform() == Platform::Ios {
+            if let Some(el) = &resolved.element {
+                if el.is_picker_wheel() {
+                    let el_frame = el.frame;
+                    self.backend
+                        .set_value(el_frame, text)
+                        .map_err(InteractError::Driver)?;
+                    return Ok(FillDispatch::SetValue {
+                        resolved,
+                        frame: el_frame,
+                    });
+                }
+            }
+        }
+
+        let actual = self
+            .backend
+            .tap_humanized(resolved.point, frame, screen)
+            .map_err(InteractError::Driver)?;
+        resolved.point = actual;
+        self.backend
+            .type_text_humanized(text, clear)
+            .map_err(InteractError::Driver)?;
+        Ok(FillDispatch::TapAndType { resolved })
+    }
+
     /// Dispatches a swipe and invalidates the active snapshot.
     ///
     /// # Errors
@@ -1194,6 +1378,57 @@ impl<B: InteractBackend> InteractEngine<B> {
             .map_err(InteractError::Driver)
     }
 
+    /// Dispatches a natural curved swipe and invalidates the active snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InteractError::InvalidTarget`] on invalid coordinates or duration,
+    /// or [`InteractError::Driver`] on driver failure.
+    pub fn swipe_humanized(
+        &mut self,
+        start: Point,
+        end: Point,
+        duration_ms: u32,
+        screen: Option<ScreenSize>,
+    ) -> Result<(Point, Point, u32), InteractError> {
+        if start.x < 0 || start.y < 0 || end.x < 0 || end.y < 0 || duration_ms == 0 {
+            return Err(InteractError::InvalidTarget(
+                "swipe requires non-negative coordinates and positive durationMs".to_string(),
+            ));
+        }
+        let resolved_screen = screen.or_else(|| self.active_snapshot.as_ref().and_then(|s| s.size));
+        self.invalidate();
+        self.backend
+            .swipe_humanized(start, end, duration_ms, resolved_screen)
+            .map_err(InteractError::Driver)
+    }
+
+    /// Dispatches a guarded flick-catch gesture and invalidates the active snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InteractError::InvalidTarget`] on invalid coordinates or duration,
+    /// or [`InteractError::Driver`] on driver failure.
+    pub fn swipe_catch(
+        &mut self,
+        start: Point,
+        end: Point,
+        opts: SwipeCatchOpts,
+        screen: Option<ScreenSize>,
+        humanize: bool,
+    ) -> Result<SwipeCatchOutcome, InteractError> {
+        if start.x < 0 || start.y < 0 || end.x < 0 || end.y < 0 || opts.duration_ms == 0 {
+            return Err(InteractError::InvalidTarget(
+                "swipe-catch requires non-negative coordinates and positive durationMs".to_string(),
+            ));
+        }
+        let resolved_screen = screen.or_else(|| self.active_snapshot.as_ref().and_then(|s| s.size));
+        self.invalidate();
+        self.backend
+            .swipe_catch(start, end, opts, resolved_screen, humanize)
+            .map_err(InteractError::Driver)
+    }
+
     /// Types into the currently focused field and invalidates the active snapshot.
     ///
     /// Invokes [`InteractBackend::check_untargeted_type`] before invalidating the active snapshot
@@ -1211,6 +1446,26 @@ impl<B: InteractBackend> InteractEngine<B> {
         self.invalidate();
         self.backend
             .type_text(text, clear)
+            .map_err(InteractError::Driver)
+    }
+
+    /// Types into the currently focused field using natural per-chunk cadence and invalidates
+    /// the active snapshot.
+    ///
+    /// Invokes [`InteractBackend::check_untargeted_type`] before invalidating or sending text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InteractError::InvalidTarget`] on invalid text or [`InteractError::Driver`]
+    /// if the backend refuses untargeted typing or fails to send text.
+    pub fn type_text_humanized(&mut self, text: &str, clear: bool) -> Result<(), InteractError> {
+        validate_engine_text(text, "type")?;
+        self.backend
+            .check_untargeted_type()
+            .map_err(InteractError::Driver)?;
+        self.invalidate();
+        self.backend
+            .type_text_humanized(text, clear)
             .map_err(InteractError::Driver)
     }
 

@@ -1903,6 +1903,66 @@ impl AdbClient {
         self.swipe(x, y, x, y, duration_ms.clamp(1, 10_000))
     }
 
+    /// Dispatches a curved continuous touch path along `waypoints` using `input motionevent`,
+    /// falling back cleanly to `input swipe` if the device does not support `motionevent`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `adb` fails.
+    pub fn swipe_waypoints(
+        &self,
+        waypoints: &[crate::humanize::SwipeWaypoint],
+        fallback_duration_ms: u32,
+    ) -> Result<(), AdbError> {
+        let Some(first) = waypoints.first() else {
+            return Ok(());
+        };
+        let Some(last) = waypoints.last() else {
+            return Ok(());
+        };
+        let Some(script) = crate::humanize::build_android_motionevent_script(waypoints) else {
+            return self.swipe(
+                first.point.x,
+                first.point.y,
+                last.point.x,
+                last.point.y,
+                fallback_duration_ms,
+            );
+        };
+        let out = self.run_raw(&["shell", &script], "shell input motionevent")?;
+        if out.status.code() == Some(42) {
+            return self.swipe(
+                first.point.x,
+                first.point.y,
+                last.point.x,
+                last.point.y,
+                fallback_duration_ms,
+            );
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let combined = format!("{stdout}\n{stderr}");
+        let lower = combined.to_ascii_lowercase();
+        if !out.status.success() && (lower.contains("unknown command") || lower.contains("usage:"))
+        {
+            return self.swipe(
+                first.point.x,
+                first.point.y,
+                last.point.x,
+                last.point.y,
+                fallback_duration_ms,
+            );
+        }
+        if !out.status.success() || has_android_shell_error(&combined) {
+            return Err(AdbError::CommandFailed {
+                command: "shell input motionevent".to_string(),
+                code: out.status.code(),
+                detail: first_diagnostic_line(&stdout, &stderr, out.status.code()),
+            });
+        }
+        Ok(())
+    }
+
     /// Dispatches one Android `KeyEvent` code via `adb shell input keyevent`.
     ///
     /// # Errors

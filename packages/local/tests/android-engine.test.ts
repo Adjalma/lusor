@@ -6,8 +6,11 @@ import type { StructuredNode } from "@lusor/format";
 import {
   AndroidEngineDriver,
   androidEngineDexPath,
+  androidEngineHumanizeEnabled,
   packageFromEngineNodes,
 } from "../src/drivers/android-engine.js";
+import { androidPermissionPromptTypeError } from "../src/device-driver.js";
+import { createInteractEngine } from "../src/interact-engine.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lusor-android-engine-"));
 const fakeDex = join(dir, "classes.dex");
@@ -306,6 +309,7 @@ describe("AndroidEngineDriver", () => {
   });
 
   test("aborts in-flight capture promptly, resets engine, and recovers on next capture", async () => {
+    const captureStartedFile = join(dir, "abort-capture-started.txt");
     const { bin, logPath } = makeFakeAdb(
       "adb-abort-capture",
       `
@@ -313,6 +317,7 @@ describe("AndroidEngineDriver", () => {
       if (args[2] === "shell" && args[3]?.includes("--serve --stdio")) {
         const fs = await import("node:fs");
         const countFile = ${JSON.stringify(join(dir, "abort-capture-count.txt"))};
+        const startedFile = ${JSON.stringify(captureStartedFile)};
         const run = fs.existsSync(countFile) ? Number(fs.readFileSync(countFile, "utf8")) + 1 : 1;
         fs.writeFileSync(countFile, String(run));
         log({ kind: "spawn", run });
@@ -324,7 +329,10 @@ describe("AndroidEngineDriver", () => {
             return;
           }
           if (req.op === "capture") {
-            if (run === 1) return;
+            if (run === 1) {
+              fs.writeFileSync(startedFile, "1");
+              return;
+            }
             process.stdout.write(JSON.stringify({
               id: req.id,
               ok: true,
@@ -349,9 +357,15 @@ describe("AndroidEngineDriver", () => {
       const controller = new AbortController();
       const reason = new Error("capture-cancelled");
       const started = performance.now();
-      setTimeout(() => controller.abort(reason), 60);
+      const capturePromise = driver.capture({ captureType: "get_ui_state" }, controller.signal);
+      const fs = await import("node:fs");
+      const waitDeadline = Date.now() + 2_000;
+      while (!fs.existsSync(captureStartedFile) && Date.now() < waitDeadline) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      controller.abort(reason);
 
-      await expect(driver.capture({ captureType: "get_ui_state" }, controller.signal)).rejects.toBe(reason);
+      await expect(capturePromise).rejects.toBe(reason);
       expect(performance.now() - started).toBeLessThan(2_000);
 
       const recovered = await driver.capture({ captureType: "get_ui_state" });
@@ -495,5 +509,390 @@ describe("AndroidEngineDriver", () => {
 
     const spawns = readLog(logPath).filter((e) => e.kind === "spawn").map((e) => e.run);
     expect(spawns).toEqual([1, 2]);
+  });
+});
+
+describe("androidEngineHumanizeEnabled", () => {
+  test("recognizes 1, true, and on case-insensitively and defaults to false", () => {
+    expect(androidEngineHumanizeEnabled({})).toBe(false);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: "" })).toBe(false);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: "0" })).toBe(false);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: "false" })).toBe(false);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: "off" })).toBe(false);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: "1" })).toBe(true);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: "true" })).toBe(true);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: " TRUE " })).toBe(true);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: "on" })).toBe(true);
+    expect(androidEngineHumanizeEnabled({ LUSOR_HUMANIZE: "ON" })).toBe(true);
+  });
+});
+
+describe("AndroidEngineDriver humanize motion", () => {
+  test("defaults humanize to false and keeps tap, swipe, and type on AdbDriver", async () => {
+    const { bin, logPath } = makeFakeAdb(
+      "adb-humanize-default-off",
+      `
+      log({ kind: "argv", args });
+      process.exit(0);
+      `,
+    );
+
+    const driver = new AndroidEngineDriver("emulator-5554", dir, bin, { dexPath: fakeDex });
+    expect(driver.humanize).toBe(false);
+    try {
+      const tapped = await driver.dispatch({ verb: "tap", params: { x: 100, y: 200 } });
+      expect(tapped).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "tap", exit_code: 0, error: null },
+      });
+      const swiped = await driver.dispatch({
+        verb: "swipe",
+        params: { startX: 500, startY: 1600, endX: 500, endY: 400, durationMs: 320 },
+      });
+      expect(swiped).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "swipe", exit_code: 0, error: null },
+      });
+      const typed = await driver.dispatch({ verb: "type", params: { text: "hello" } });
+      expect(typed).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "type", exit_code: 0, error: null },
+      });
+    } finally {
+      await driver.close();
+    }
+
+    const argvs = readLog(logPath).map((e) => e.args as string[]);
+    expect(argvs).toEqual([
+      ["-s", "emulator-5554", "shell", "input", "tap", "100", "200"],
+      ["-s", "emulator-5554", "shell", "input", "swipe", "500", "1600", "500", "400", "320"],
+      ["-s", "emulator-5554", "shell", "input", "text", "hello"],
+    ]);
+  });
+
+  test("routes tap, swipe, type, and secret type through warm LocalDaemon with humanize: true", async () => {
+    const { bin, logPath } = makeFakeAdb(
+      "adb-humanize-on",
+      `
+      log({ kind: "argv", args });
+      if (args[2] === "push") process.exit(0);
+      if (args[2] === "shell" && args[3]?.includes("--serve --stdio")) {
+        let seq = 0;
+        const rl = createInterface({ input: process.stdin });
+        rl.on("line", (line) => {
+          const req = JSON.parse(line);
+          log({ kind: "req", req });
+          if (req.op === "ping") {
+            process.stdout.write(JSON.stringify({ id: req.id, ok: true, op: "ping", seq, data: { mode: "daemon" } }) + "\\n");
+            return;
+          }
+          if (req.op === "tap") {
+            seq += 1;
+            process.stdout.write(JSON.stringify({ id: req.id, ok: true, op: "tap", seq, data: req.args }) + "\\n");
+            return;
+          }
+          if (req.op === "swipe") {
+            seq += 1;
+            process.stdout.write(JSON.stringify({ id: req.id, ok: true, op: "swipe", seq, data: req.args }) + "\\n");
+            return;
+          }
+          if (req.op === "type") {
+            seq += 1;
+            const len = String(req.args?.text ?? "").length;
+            process.stdout.write(JSON.stringify({
+              id: req.id,
+              ok: true,
+              op: "type",
+              seq,
+              data: { injected: len, expected: len, humanize: req.args?.humanize === true },
+            }) + "\\n");
+            return;
+          }
+          if (req.op === "shutdown") {
+            process.stdout.write(JSON.stringify({ id: req.id, ok: true, op: "shutdown", seq, data: { stopping: true } }) + "\\n");
+            rl.close();
+            process.exit(0);
+          }
+        });
+      }
+      `,
+    );
+
+    const driver = new AndroidEngineDriver("emulator-5554", dir, bin, {
+      dexPath: fakeDex,
+      humanize: true,
+    });
+    expect(driver.humanize).toBe(true);
+    try {
+      const tapRes = await driver.dispatch({ verb: "tap", params: { x: 240, y: 610 } });
+      expect(tapRes).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "tap", exit_code: 0, error: null, humanize: true },
+      });
+
+      const swipeRes = await driver.dispatch({
+        verb: "swipe",
+        params: { startX: 540, startY: 1800, endX: 540, endY: 500, durationMs: 350 },
+      });
+      expect(swipeRes).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "swipe", exit_code: 0, error: null, duration_ms: 350, humanize: true },
+      });
+
+      const typeRes = await driver.dispatch({
+        verb: "type",
+        params: { text: "hello world", clear: true },
+      });
+      expect(typeRes).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "type", exit_code: 0, error: null, humanize: true },
+      });
+
+      const secretFlagRes = await driver.dispatch({
+        verb: "type",
+        params: { text: "s3cr3t!", clear: false, secret: true },
+      });
+      expect(secretFlagRes).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "type", exit_code: 0, error: null, humanize: true },
+      });
+
+      const secretVerbRes = await driver.dispatch({
+        verb: "type_secret",
+        params: { text: "p@ss", target: { bounds: { left: 100, top: 200, right: 300, bottom: 260 } } },
+      });
+      expect(secretVerbRes).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "type_secret", exit_code: 0, error: null, humanize: true },
+      });
+    } finally {
+      await driver.close();
+    }
+
+    const reqs = readLog(logPath).filter((e) => e.kind === "req").map((e) => e.req);
+    expect(reqs).toEqual([
+      { id: "1", op: "ping" },
+      { id: "2", op: "tap", args: { x: 240, y: 610, humanize: true } },
+      { id: "3", op: "swipe", args: { x1: 540, y1: 1800, x2: 540, y2: 500, duration_ms: 350, humanize: true } },
+      { id: "4", op: "type", args: { text: "hello world", clear: true, secret: false, humanize: true } },
+      { id: "5", op: "type", args: { text: "s3cr3t!", clear: false, secret: true, humanize: true } },
+      { id: "6", op: "tap", args: { x: 200, y: 230, humanize: true } },
+      { id: "7", op: "type", args: { text: "p@ss", clear: false, secret: true, humanize: true } },
+      { id: "8", op: "shutdown" },
+    ]);
+  });
+
+  test("omits humanize on tap with hold_ms or count > 1 and falls back cleanly on type > 750 chars", async () => {
+    const { bin, logPath } = makeFakeAdb(
+      "adb-humanize-limits",
+      `
+      log({ kind: "argv", args });
+      if (args[2] === "push") {
+        process.exit(0);
+      } else if (args[2] === "shell" && args[3]?.includes("--serve --stdio")) {
+        let seq = 0;
+        const rl = createInterface({ input: process.stdin });
+        rl.on("line", (line) => {
+          const req = JSON.parse(line);
+          log({ kind: "req", req });
+          if (req.op === "ping") {
+            process.stdout.write(JSON.stringify({ id: req.id, ok: true, op: "ping", seq, data: {} }) + "\\n");
+            return;
+          }
+          if (req.op === "tap") {
+            if (req.args?.humanize && ((req.args?.count ?? 1) > 1 || req.args?.hold_ms !== undefined)) {
+              process.stdout.write(JSON.stringify({ id: req.id, ok: false, op: "tap", error: "invalid humanize combo" }) + "\\n");
+              return;
+            }
+            seq += 1;
+            process.stdout.write(JSON.stringify({ id: req.id, ok: true, op: "tap", seq, data: req.args }) + "\\n");
+            return;
+          }
+          if (req.op === "type") {
+            if (req.args?.humanize && String(req.args?.text ?? "").length > 750) {
+              process.stdout.write(JSON.stringify({ id: req.id, ok: false, op: "type", error: "too long" }) + "\\n");
+              return;
+            }
+            seq += 1;
+            const len = String(req.args?.text ?? "").length;
+            process.stdout.write(JSON.stringify({ id: req.id, ok: true, op: "type", seq, data: { injected: len, expected: len } }) + "\\n");
+            return;
+          }
+          if (req.op === "shutdown") {
+            rl.close();
+            process.exit(0);
+          }
+        });
+      } else if (args[2] === "shell" && args[3] === "getprop") {
+        process.stdout.write("34\\n");
+        process.exit(0);
+      } else {
+        process.exit(0);
+      }
+      `,
+    );
+
+    const driver = new AndroidEngineDriver("emulator-5554", dir, bin, {
+      dexPath: fakeDex,
+      humanize: true,
+    });
+    try {
+      const longTap = await driver.dispatch({ verb: "tap", params: { x: 120, y: 340, hold_ms: 600 } });
+      expect(longTap).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "tap", exit_code: 0, error: null, hold_ms: 600 },
+      });
+
+      const doubleTap = await driver.dispatch({
+        verb: "tap",
+        params: { x: 120, y: 340, count: 2, interval_ms: 120 },
+      });
+      expect(doubleTap).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "tap", exit_code: 0, error: null, count: 2 },
+      });
+
+      const exactMax = await driver.dispatch({ verb: "type", params: { text: "a".repeat(750) } });
+      expect(exactMax).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "type", exit_code: 0, error: null, humanize: true },
+      });
+
+      const overMax = await driver.dispatch({ verb: "type", params: { text: "b".repeat(751) } });
+      expect(overMax).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "type", exit_code: 0, error: null },
+      });
+    } finally {
+      await driver.close();
+    }
+
+    const reqs = readLog(logPath).filter((e) => e.kind === "req").map((e) => e.req as Record<string, unknown>);
+    expect(reqs).toEqual([
+      { id: "1", op: "ping" },
+      { id: "2", op: "tap", args: { x: 120, y: 340, hold_ms: 600 } },
+      { id: "3", op: "tap", args: { x: 120, y: 340, count: 2, interval_ms: 120 } },
+      { id: "4", op: "type", args: { text: "a".repeat(750), clear: false, secret: false, humanize: true } },
+      { id: "5", op: "shutdown" },
+    ]);
+  });
+
+  test("preserves bare untargeted permission-prompt guard on type when humanize is true", async () => {
+    const { bin, logPath } = makeFakeAdb(
+      "adb-humanize-perm-guard",
+      `
+      log({ kind: "argv", args });
+      if (args[2] === "shell" && args[3]?.includes("dumpsys activity activities")) {
+        process.stdout.write("topResumedActivity=ActivityRecord{1 u0 com.google.android.permissioncontroller/.permission.ui.GrantPermissionsActivity t1}\\n");
+        process.exit(0);
+      }
+      if (args[2] === "push") process.exit(0);
+      if (args[2] === "shell" && args[3]?.includes("--serve --stdio")) {
+        const rl = createInterface({ input: process.stdin });
+        rl.on("line", (line) => {
+          const req = JSON.parse(line);
+          log({ kind: "req", req });
+          if (req.op === "ping") {
+            process.stdout.write(JSON.stringify({ id: req.id, ok: true, op: "ping", data: {} }) + "\\n");
+          } else if (req.op === "shutdown") {
+            rl.close();
+            process.exit(0);
+          }
+        });
+      }
+      `,
+    );
+
+    const driver = new AndroidEngineDriver("emulator-5554", dir, bin, {
+      dexPath: fakeDex,
+      humanize: true,
+    });
+    try {
+      expect(await driver.guardUntargetedType()).toEqual({
+        ok: false,
+        error: androidPermissionPromptTypeError("com.google.android.permissioncontroller"),
+      });
+
+      const engine = createInteractEngine({
+        platform: "android",
+        foregroundApp: (sig) => driver.foregroundApp(sig),
+        dispatch: async (req, sig) => {
+          const out = await driver.dispatch({ verb: req.verb, params: req.params }, sig);
+          if (!out.answered) return { ok: false, error: out.error };
+          return { ok: out.reply.ok === true, error: out.reply.error ?? undefined };
+        },
+        readScreen: async () => ({
+          text: "",
+          tree: "",
+          els: [],
+          size: { width: 1080, height: 2400 },
+          source: "tree",
+        }),
+      });
+
+      const refused = await engine.fill({ text: "should not type" });
+      expect(refused.ok).toBe(false);
+      expect(refused.error).toBe(androidPermissionPromptTypeError("com.google.android.permissioncontroller"));
+    } finally {
+      await driver.close();
+    }
+
+    const reqs = readLog(logPath).filter((e) => e.kind === "req");
+    expect(reqs).toEqual([]);
+  });
+
+  test("falls back cleanly to AdbDriver with a single warn when engine is unavailable", async () => {
+    const { bin, logPath } = makeFakeAdb(
+      "adb-humanize-fallback",
+      `
+      log({ kind: "argv", args });
+      process.exit(0);
+      `,
+    );
+
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    };
+
+    const driver = new AndroidEngineDriver("emulator-5554", dir, bin, {
+      dexPath: join(dir, "missing-humanize.dex"),
+      humanize: true,
+    });
+    try {
+      const tapRes = await driver.dispatch({ verb: "tap", params: { x: 50, y: 60 } });
+      expect(tapRes).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "tap", exit_code: 0, error: null },
+      });
+
+      const swipeRes = await driver.dispatch({
+        verb: "swipe",
+        params: { startX: 10, startY: 20, endX: 30, endY: 40, durationMs: 250 },
+      });
+      expect(swipeRes).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "swipe", exit_code: 0, error: null },
+      });
+
+      const typeRes = await driver.dispatch({ verb: "type", params: { text: "fallback" } });
+      expect(typeRes).toEqual({
+        answered: true,
+        reply: { ok: true, verb: "type", exit_code: 0, error: null },
+      });
+    } finally {
+      console.warn = origWarn;
+      await driver.close();
+    }
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("[android-engine]");
+    const argvs = readLog(logPath).map((e) => e.args as string[]);
+    expect(argvs).toEqual([
+      ["-s", "emulator-5554", "shell", "input", "tap", "50", "60"],
+      ["-s", "emulator-5554", "shell", "input", "swipe", "10", "20", "30", "40", "250"],
+      ["-s", "emulator-5554", "shell", "input", "text", "fallback"],
+    ]);
   });
 });

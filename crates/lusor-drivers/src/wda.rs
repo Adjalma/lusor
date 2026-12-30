@@ -368,6 +368,48 @@ impl WdaClient {
         )
     }
 
+    /// Sends a guarded flick-catch swipe via `POST /gestures/swipe` with `catch_after_ms` and
+    /// `catch_hold_ms`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WdaError`] on transport or HTTP error.
+    pub fn swipe_catch(
+        &self,
+        start_x: i32,
+        start_y: i32,
+        end_x: i32,
+        end_y: i32,
+        opts: crate::humanize::SwipeCatchOpts,
+    ) -> Result<Value, WdaError> {
+        let norm = opts.clamped();
+        let dx = (i64::from(end_x) - i64::from(start_x)).abs();
+        let dy = (i64::from(end_y) - i64::from(start_y)).abs();
+        let direction = if dy > dx {
+            if end_y < start_y {
+                "up"
+            } else {
+                "down"
+            }
+        } else if end_x < start_x {
+            "left"
+        } else {
+            "right"
+        };
+        self.post_json(
+            "/gestures/swipe",
+            &json!({
+                "rect": format_rect(start_x, start_y, 0, 0),
+                "direction": direction,
+                "duration_ms": norm.duration_ms,
+                "end_x": end_x,
+                "end_y": end_y,
+                "catch_after_ms": norm.catch_after_ms,
+                "catch_hold_ms": norm.catch_hold_ms
+            }),
+        )
+    }
+
     /// Types text into the focused field via `POST /inputs/type`, honoring `clear`.
     ///
     /// # Errors

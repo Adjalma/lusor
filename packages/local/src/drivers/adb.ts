@@ -490,7 +490,7 @@ export class AdbDriver implements DeviceDriver {
     return holdMs > 0 ? this.input(["swipe", x, y, x, y, holdMs], signal, DEFAULT_TIMEOUT_MS + holdMs) : this.input(["tap", x, y], signal);
   }
 
-  private async moveToFieldEnd(signal?: AbortSignal): Promise<Step> {
+  protected async moveToFieldEnd(signal?: AbortSignal): Promise<Step> {
     // Older input commands drop Ctrl. End alone stops at the current visual line.
     const sdk = await this.androidSdkLevel(signal);
     if (sdk === null || sdk < ANDROID_KEYCOMBINATION_MIN_SDK) {
