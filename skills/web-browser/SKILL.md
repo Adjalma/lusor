@@ -41,5 +41,8 @@ Never run a blind loop of `scroll("up")` calls without checking `phone_snapshot`
 
 Before scrolling up, check whether the page is already at the top, such as a visible header, first message, or "Scroll to bottom" button. Stop as soon as one upward scroll reveals no new content.
 
+## Android Chrome forms and overlays
+Read [resilient forms and overlays](references/android-form-and-overlay.md) when a multi-step Chrome task needs native selects, keyboard input, recovery from a non-security modal, or Find in page.
+
 ## Before reporting
 Wait for the page to load, check the address bar shows the requested site, then read the page and report what it shows.
